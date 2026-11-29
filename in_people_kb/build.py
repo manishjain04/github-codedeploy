@@ -379,10 +379,16 @@ def main():
     print(json.dumps(idx, indent=1))
     print(f"{len(objects)} objects written under {a.out}")
     if a.upload:
-        for key, body in sorted(objects.items()):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def put(item):
+            key, body = item
             data = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, separators=(",", ":"))
             ctype = "text/markdown; charset=utf-8" if key.endswith(".md") else "application/json"
             client.put_object(Bucket=BUCKET, Key=key, Body=data.encode("utf-8"), ContentType=ctype)
+
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(put, sorted(objects.items())))
         print(f"uploaded {len(objects)} objects to s3://{BUCKET}/")
 
 
