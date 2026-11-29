@@ -201,6 +201,8 @@ def apply_verification(people, verify_dir):
             if not p:
                 continue
             n += 1
+            if os.path.basename(path).startswith("d") and c.get("verdict") == "unverifiable":
+                continue
             for k, v in (c.get("patch") or {}).items():
                 if k in ("current", "portfolio_tracking", "house_aum") and isinstance(v, dict):
                     p[k] = {**(p.get(k) or {}), **v}
@@ -210,12 +212,19 @@ def apply_verification(people, verify_dir):
                 if isinstance(s, dict) and str(s.get("url", "")).startswith("http") and \
                         s["url"] not in {x["url"] for x in p["sources"]}:
                     p["sources"].append(s)
-            p["verification"] = {"verdict": c.get("verdict"), "notes": c.get("notes", ""),
-                                 "checked_on": c.get("checked_on") or datetime.date.today().isoformat()}
-            if c.get("verdict") in ("confirmed", "corrected"):
-                p["_issues"] = [i for i in p["_issues"] if "not 2026" not in i and "disagree" not in i]
-            if c.get("verdict") == "unverifiable":
-                p["confidence"] = "low"
+            # v*.json = independent re-check of the record's claims; d*.json = enrichment from one source site.
+            kind = "recheck" if os.path.basename(path).startswith("v") else "source_pass"
+            if kind == "source_pass" and c.get("verdict") == "unverifiable":
+                continue                                   # "this site has no page" says nothing about the record
+            p.setdefault("checks", []).append({"kind": kind, "file": os.path.basename(path),
+                                               "verdict": c.get("verdict"), "notes": c.get("notes", ""),
+                                               "checked_on": c.get("checked_on") or datetime.date.today().isoformat()})
+            if kind == "recheck":
+                p["verification"] = p["checks"][-1]
+                if c.get("verdict") in ("confirmed", "corrected"):
+                    p["_issues"] = [i for i in p["_issues"] if "not 2026" not in i and "disagree" not in i]
+                if c.get("verdict") == "unverifiable":
+                    p["confidence"] = "low"
     return n
 
 
@@ -263,6 +272,8 @@ def build(raw_dir, verify_dir, run, masters):
             r = clean(rec, batch)
             people[r["slug"]] = merge(people[r["slug"]], r) if r["slug"] in people else r
     verified = apply_verification(people, verify_dir) if verify_dir and os.path.isdir(verify_dir) else 0
+    if verify_dir and os.path.isdir(verify_dir):
+        verified = sum(1 for p in people.values() if p.get("verification"))
     for p in people.values():
         link(p, masters)
         p["researched_on"] = run
@@ -284,6 +295,8 @@ def views(people, masters, run, verified):
                      "schemes": len(p["lake_links"]["schemes"]), "experience_years": p.get("experience_years"),
                      "known_for": (p["known_for"] or [None])[0], "confidence": p["confidence"],
                      "verified": (p.get("verification") or {}).get("verdict"),
+                     "source_passes": sorted({c["file"].split("_", 1)[1].rsplit(".", 1)[0] for c in p.get("checks", [])
+                                               if c["kind"] == "source_pass"}),
                      "tracking": p["portfolio_tracking"].get("method"), "sources": len(p["sources"]),
                      "open_issues": len(quality["issues"])})
     seg = collections.Counter(r["segment"] for r in rows)
@@ -328,6 +341,8 @@ def views(people, masters, run, verified):
         "people": [{"slug": s, "name": p["name"], "segment": p["segment"], "status": p["status"],
                     "method": p["portfolio_tracking"].get("method"),
                     "names_in_filings": p["portfolio_tracking"].get("names_in_filings") or [],
+                    "trendlyne": p["portfolio_tracking"].get("trendlyne") or [],
+                    "top_holdings": p["portfolio_tracking"].get("top_holdings") or [],
                     "notes": p["portfolio_tracking"].get("notes") or "",
                     "amc_id": p["lake_links"]["amc_id"], "house": p["lake_links"]["house"],
                     "scheme_codes": sorted({c for x in p["lake_links"]["schemes"] for c in x["codes"].values()}),
