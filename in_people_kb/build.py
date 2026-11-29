@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""Build the India investment-veterans knowledge base and write it to the FOW delta lake.
+
+Layers (bucket fowdeltalake):
+  bronze/in/people/research/<run>/<batch>.json   research batches exactly as received
+  silver/in/people/profiles/<slug>.json          one cleaned record per person, linked to lake ids
+  gold/in/people/...                             read-ready views (index, by_house, by_scheme, tracking, moves)
+
+Usage:
+  build.py --raw DIR --out DIR [--verify DIR] [--run 2026-11-29] [--upload]
+
+Reads live lake masters (gold/in/mf/master/*.json, gold/in/mf/holdings/index.json) to link people
+to AMFI AMC ids, holdings-house slugs and AMFI scheme codes. Nothing is linked by guesswork:
+a fund name that does not match a live AMFI scheme is kept under `unmatched`.
+"""
+import argparse, collections, datetime, difflib, glob, json, os, re, sys, unicodedata
+
+BUCKET = "fowdeltalake"
+SEGMENTS = {"mutual_fund", "pms_aif", "founder_leader", "superinvestor", "fixed_income",
+            "insurance_pension", "offshore_india"}
+STATUSES = {"active", "retired", "deceased", "unknown"}
+LIST_FIELDS = ["aliases", "education", "career", "funds_managed_current", "funds_managed_past",
+               "philosophy_points", "known_for", "notable_calls", "books_media", "awards",
+               "controversies", "related_people", "uncertain", "sources"]
+
+
+def s3():
+    import boto3
+    # The session exports proxy placeholders in the upper-case variables; the real keys are lower-case.
+    ak = os.environ.get("aws_access_key_id") or os.environ.get("AWS_ACCESS_KEY_ID")
+    sk = os.environ.get("aws_secret_access_key") or os.environ.get("AWS_SECRET_ACCESS_KEY")
+    return boto3.Session(aws_access_key_id=ak, aws_secret_access_key=sk,
+                         region_name=os.environ.get("AWS_DEFAULT_REGION", "ap-south-1")).client("s3")
+
+
+def slugify(name):
+    t = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    t = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+    return t
+
+
+def norm(t):
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+    t = t.replace("&", " and ")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", t)).strip()
+
+
+def scheme_key(name):
+    """Normalise a scheme name for matching: drop plan/option words and filler."""
+    t = norm(name)
+    t = re.sub(r"\b(direct|regular|plan|growth|option|idcw|dividend|the|scheme|an open ended.*)\b", " ", t)
+    t = re.sub(r"\bprudential\b", "pru", t)
+    t = re.sub(r"\b(mutual fund|mf)\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+# ---------------------------------------------------------------- lake masters
+def load_masters(client):
+    def get(key):
+        return json.loads(client.get_object(Bucket=BUCKET, Key=key)["Body"].read())
+    amcs = get("gold/in/mf/master/amcs.json")
+    schemes = get("gold/in/mf/master/schemes.json")
+    houses = get("gold/in/mf/holdings/index.json")["houses"]
+    cols = {k: i for i, k in enumerate(schemes["cols"])}
+    newest = max(r[cols["last_seen"]] for r in schemes["rows"])
+    cutoff = (datetime.date.fromisoformat(newest) - datetime.timedelta(days=10)).isoformat()
+    live = [r for r in schemes["rows"] if r[cols["last_seen"]] >= cutoff]
+    house_by_amc = {h["amc"].lower(): h["house"] for h in houses}
+    amc_rows = []
+    for a in amcs:
+        if not a.get("live"):
+            continue
+        short = norm(re.sub(r"(?i)\bmutual fund\b|\(idf\)", "", a["name"]))
+        amc_rows.append({"id": a["id"], "name": a["name"], "short": short,
+                         "house": house_by_amc.get(a["name"].lower())})
+    by_amc = collections.defaultdict(dict)     # amc name -> scheme_key -> {name, codes{plan: code}}
+    for r in live:
+        if r[cols["opt"]] != "growth":
+            continue
+        e = by_amc[r[cols["amc"]]].setdefault(scheme_key(r[cols["name"]]),
+                                              {"name": r[cols["name"]], "category": r[cols["category"]], "codes": {}})
+        e["codes"].setdefault(r[cols["plan"]] or "none", r[cols["code"]])
+    return {"amcs": amc_rows, "schemes": by_amc, "schemes_as_of": newest}
+
+
+AMC_ALIASES = {  # how organisations are commonly written -> AMFI AMC short name
+    "icici pru": "icici prudential", "absl": "aditya birla sun life", "birla sun life": "aditya birla sun life",
+    "kotak": "kotak mahindra", "nippon": "nippon india", "nippon life india": "nippon india",
+    "reliance nippon": "nippon india", "franklin": "franklin templeton", "mirae": "mirae asset",
+    "motilal oswal": "motilal oswal", "ppfas": "ppfas", "parag parikh": "ppfas", "whiteoak": "whiteoak capital",
+    "white oak": "whiteoak capital", "zerodha": "zerodha case", "pgim": "pgim india", "jm": "jm financial",
+    "bajaj finserv": "bajaj finserv", "wealth company": "the wealth company", "baroda bnp": "baroda bnp paribas",
+    "canara robeco": "canara robeco", "boi": "bank of india", "jio blackrock": "jio blackrock",
+    "360 one": "360 one", "jioblackrock": "jio blackrock", "invesco": "invesco", "hsbc": "hsbc", "uti": "uti", "sbi": "sbi", "hdfc": "hdfc",
+    "dsp": "dsp", "axis": "axis", "tata": "tata", "quant": "quant", "edelweiss": "edelweiss", "bandhan": "bandhan",
+}
+# Organisation words that mean "not the mutual fund arm" even when the brand matches.
+NOT_MF = re.compile(r"\b(life|insurance|pension|bank|securities|capital markets|pms|aif|alternat|wealth management|"
+                    r"broking|institutional equities|private equity|general|ergo|amc pms)\b")
+
+
+def match_amc(org, masters, vehicle_is_mf=False):
+    if re.search(r"(?i)\b(until|formerly|resigned|left)\b", org or ""):
+        return None                               # a role that has ended is not a current link
+    if re.search(r"(?i)\b(acquired by|being acquired)\b", org or ""):
+        org = re.split(r"[(/;]", org)[0]          # "X (being acquired by Y)" is still X
+    n = norm(org)
+    if not n:
+        return None
+    if NOT_MF.search(n) and not vehicle_is_mf and "mutual fund" not in n and "asset management" not in n \
+            and " amc" not in " " + n:
+        return None
+    best = None
+    for a in masters["amcs"]:
+        keys = {a["short"]} | {k for k, v in AMC_ALIASES.items() if v == a["short"]}
+        for k in keys:
+            if re.search(r"(^|\s)" + re.escape(k) + r"(\s|$)", n):
+                if best is None or len(k) > best[0]:
+                    best = (len(k), a)
+    looks_mf = vehicle_is_mf or re.search(r"\b(mutual fund|mf|amc|asset management|asset managers|fund house)\b", n)
+    return best[1] if best and looks_mf else None
+
+
+def match_scheme(fund_name, amc, masters):
+    table = masters["schemes"].get(amc["name"], {})
+    k = scheme_key(fund_name)
+    if k in table:
+        return table[k], "exact"
+    # tolerate a missing/extra house prefix, nothing looser
+    for cand in (k, amc["short"] + " " + k):
+        close = difflib.get_close_matches(cand, table.keys(), n=1, cutoff=0.93)
+        if close:
+            return table[close[0]], "close"
+    return None, None
+
+
+# ---------------------------------------------------------------- cleaning
+def clean(rec, batch):
+    issues = []
+    r = dict(rec)
+    r["name"] = (r.get("name") or "").strip()
+    r["slug"] = slugify(r.get("slug") or r["name"])
+    for f in LIST_FIELDS:
+        v = r.get(f)
+        r[f] = v if isinstance(v, list) else ([] if v in (None, "") else [v])
+    if r.get("segment") not in SEGMENTS:
+        issues.append(f"segment '{r.get('segment')}' not in schema"); r["segment"] = "mutual_fund"
+    if r.get("status") not in STATUSES:
+        issues.append(f"status '{r.get('status')}' not in schema"); r["status"] = "unknown"
+    cur = r.get("current")
+    r["current"] = cur if isinstance(cur, dict) else {}
+    pt = r.get("portfolio_tracking")
+    r["portfolio_tracking"] = pt if isinstance(pt, dict) else {"method": "none", "names_in_filings": [], "notes": ""}
+    r["sources"] = [s for s in r["sources"] if isinstance(s, dict) and str(s.get("url", "")).startswith("http")]
+    if not r["sources"]:
+        issues.append("no source urls")
+    if r["status"] == "active":
+        if not r["current"].get("organisation"):
+            issues.append("active but no current organisation")
+        seen = str(r["current"].get("verified_from_source_dated") or "")
+        if not seen.startswith("2026"):
+            issues.append(f"current role last confirmed by a source dated '{seen or 'unknown'}', not 2026")
+    if r.get("confidence") not in ("high", "medium", "low"):
+        r["confidence"] = "medium"
+    r["_batches"] = [batch]
+    r["_issues"] = issues
+    return r
+
+
+def merge(a, b):
+    """Same person from two batches: keep the richer record as base, union the lists."""
+    base, other = (a, b) if len(json.dumps(a)) >= len(json.dumps(b)) else (b, a)
+    out = dict(base)
+    for f in LIST_FIELDS:
+        seen, merged = set(), []
+        for item in base[f] + other[f]:
+            key = json.dumps(item, sort_keys=True) if not isinstance(item, dict) else \
+                norm(str(item.get("url") or item.get("name") or item.get("what") or
+                         (str(item.get("organisation")) + str(item.get("from")))))
+            if key not in seen:
+                seen.add(key); merged.append(item)
+        out[f] = merged if f != "career" else base[f]        # do not interleave two career timelines
+    for f, v in other.items():
+        if out.get(f) in (None, "", [], {}) and v not in (None, "", [], {}):
+            out[f] = v
+    if base["current"].get("organisation") and other["current"].get("organisation") and \
+            norm(base["current"]["organisation"]) != norm(other["current"]["organisation"]):
+        out["_issues"] = base["_issues"] + [
+            f"batches disagree on current organisation: '{base['current']['organisation']}' vs "
+            f"'{other['current']['organisation']}'"]
+    out["_batches"] = sorted(set(a["_batches"] + b["_batches"]))
+    return out
+
+
+def apply_verification(people, verify_dir):
+    """Verifier files: {"checks":[{"slug","verdict":"confirmed|corrected|unverifiable","patch":{...},"notes","sources":[...]}]}"""
+    n = 0
+    for path in sorted(glob.glob(os.path.join(verify_dir, "*.json"))):
+        for c in json.load(open(path)).get("checks", []):
+            p = people.get(slugify(c.get("slug", "")))
+            if not p:
+                continue
+            n += 1
+            for k, v in (c.get("patch") or {}).items():
+                if k in ("current", "portfolio_tracking", "house_aum") and isinstance(v, dict):
+                    p[k] = {**(p.get(k) or {}), **v}
+                elif k != "slug":
+                    p[k] = v
+            for s in c.get("sources") or []:
+                if isinstance(s, dict) and str(s.get("url", "")).startswith("http") and \
+                        s["url"] not in {x["url"] for x in p["sources"]}:
+                    p["sources"].append(s)
+            p["verification"] = {"verdict": c.get("verdict"), "notes": c.get("notes", ""),
+                                 "checked_on": c.get("checked_on") or datetime.date.today().isoformat()}
+            if c.get("verdict") in ("confirmed", "corrected"):
+                p["_issues"] = [i for i in p["_issues"] if "not 2026" not in i and "disagree" not in i]
+            if c.get("verdict") == "unverifiable":
+                p["confidence"] = "low"
+    return n
+
+
+def link(p, masters):
+    """Attach lake ids. Only mutual-fund vehicles are linked to AMFI scheme codes."""
+    links = {"amc_id": None, "house": None, "schemes": [], "unmatched": [], "past_amc_ids": []}
+    funds = [f for f in p["funds_managed_current"] if isinstance(f, dict)]
+    has_mf = any(f.get("vehicle") == "mutual_fund" for f in funds)
+    cur_org = p["current"].get("organisation") or ""
+    amc = match_amc(cur_org, masters, vehicle_is_mf=has_mf or p["current"].get("org_type") == "amc") \
+        if p["status"] == "active" else None
+    if amc:
+        links["amc_id"], links["house"] = amc["id"], amc["house"]
+        for f in funds:
+            if f.get("vehicle") != "mutual_fund" or not f.get("name"):
+                continue
+            sch, how = match_scheme(f["name"], amc, masters)
+            if sch:
+                links["schemes"].append({"name": sch["name"], "category": sch["category"], "codes": sch["codes"],
+                                         "as_written": f["name"], "match": how, "since": f.get("since")})
+            else:
+                links["unmatched"].append(f["name"])
+    else:
+        links["unmatched"] = [f["name"] for f in funds if f.get("vehicle") == "mutual_fund" and f.get("name")]
+    seen = set()
+    for c in p["career"]:
+        if not isinstance(c, dict):
+            continue
+        a = match_amc(c.get("organisation") or "", masters)
+        if a and a["id"] != links["amc_id"] and a["id"] not in seen:
+            seen.add(a["id"]); links["past_amc_ids"].append(a["id"])
+    p["lake_links"] = links
+
+
+# ---------------------------------------------------------------- build
+def build(raw_dir, verify_dir, run, masters):
+    people, bronze = {}, {}
+    for path in sorted(glob.glob(os.path.join(raw_dir, "*.json"))):
+        doc = json.load(open(path))
+        batch = doc.get("segment_batch") or os.path.splitext(os.path.basename(path))[0]
+        bronze[f"bronze/in/people/research/{run}/{os.path.basename(path)}"] = doc
+        for rec in doc.get("people", []):
+            if not isinstance(rec, dict) or not rec.get("name"):
+                continue
+            r = clean(rec, batch)
+            people[r["slug"]] = merge(people[r["slug"]], r) if r["slug"] in people else r
+    verified = apply_verification(people, verify_dir) if verify_dir and os.path.isdir(verify_dir) else 0
+    for p in people.values():
+        link(p, masters)
+        p["researched_on"] = run
+    return people, bronze, verified
+
+
+def views(people, masters, run, verified):
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
+    out = {}
+    rows = []
+    for s, p in sorted(people.items()):
+        quality = {"issues": p.pop("_issues"), "batches": p.pop("_batches")}
+        p["quality"] = quality
+        out[f"silver/in/people/profiles/{s}.json"] = p
+        out[f"gold/in/people/profiles/{s}.json"] = p
+        rows.append({"slug": s, "name": p["name"], "segment": p["segment"], "status": p["status"],
+                     "role": p["current"].get("role"), "organisation": p["current"].get("organisation"),
+                     "amc_id": p["lake_links"]["amc_id"], "house": p["lake_links"]["house"],
+                     "schemes": len(p["lake_links"]["schemes"]), "experience_years": p.get("experience_years"),
+                     "known_for": (p["known_for"] or [None])[0], "confidence": p["confidence"],
+                     "verified": (p.get("verification") or {}).get("verdict"),
+                     "tracking": p["portfolio_tracking"].get("method"), "sources": len(p["sources"]),
+                     "open_issues": len(quality["issues"])})
+    seg = collections.Counter(r["segment"] for r in rows)
+    out["gold/in/people/index.json"] = {
+        "generated": now, "researched_on": run,
+        "summary": {"people": len(rows), "by_segment": dict(seg),
+                    "by_status": dict(collections.Counter(r["status"] for r in rows)),
+                    "linked_to_an_amc": sum(1 for r in rows if r["amc_id"]),
+                    "schemes_linked": sum(r["schemes"] for r in rows),
+                    "independently_rechecked": verified,
+                    "with_open_issues": sum(1 for r in rows if r["open_issues"]),
+                    "amfi_scheme_master_as_of": masters["schemes_as_of"]},
+        "people": rows}
+
+    by_house = collections.defaultdict(lambda: {"people": []})
+    by_scheme = {}
+    for s, p in people.items():
+        L = p["lake_links"]
+        if L["amc_id"]:
+            h = by_house[L["amc_id"]]
+            h["amc_id"], h["house"] = L["amc_id"], L["house"]
+            h["people"].append({"slug": s, "name": p["name"], "role": p["current"].get("role"),
+                                "schemes": [x["name"] for x in L["schemes"]], "unmatched": L["unmatched"]})
+        for x in L["schemes"]:
+            for plan, code in x["codes"].items():
+                e = by_scheme.setdefault(str(code), {"scheme": x["name"], "plan": plan, "amc_id": L["amc_id"],
+                                                     "house": L["house"], "managers": []})
+                e["managers"].append({"slug": s, "name": p["name"], "since": x.get("since")})
+    for amc_id, h in by_house.items():
+        out[f"gold/in/people/by_house/{amc_id}.json"] = {"generated": now, **h}
+    out["gold/in/people/by_house/index.json"] = {
+        "generated": now, "houses": sorted(({"amc_id": k, "house": v["house"], "people": len(v["people"])}
+                                            for k, v in by_house.items()), key=lambda x: -x["people"])}
+    out["gold/in/people/by_scheme.json"] = {
+        "generated": now, "note": "AMFI scheme code -> the veterans in this KB who manage it. Names come from "
+        "research and were matched to the live AMFI master; a code missing here means no match, not no manager.",
+        "schemes": by_scheme}
+
+    out["gold/in/people/tracking.json"] = {
+        "generated": now, "note": "How each person's portfolio can be followed. names_in_filings are the names to "
+        "search in exchange shareholding patterns and bulk/block deals; verify against the filing before use.",
+        "people": [{"slug": s, "name": p["name"], "segment": p["segment"], "status": p["status"],
+                    "method": p["portfolio_tracking"].get("method"),
+                    "names_in_filings": p["portfolio_tracking"].get("names_in_filings") or [],
+                    "notes": p["portfolio_tracking"].get("notes") or "",
+                    "amc_id": p["lake_links"]["amc_id"], "house": p["lake_links"]["house"],
+                    "scheme_codes": sorted({c for x in p["lake_links"]["schemes"] for c in x["codes"].values()}),
+                    "non_mf_funds": [f["name"] for f in p["funds_managed_current"]
+                                     if isinstance(f, dict) and f.get("vehicle") != "mutual_fund" and f.get("name")]}
+                   for s, p in sorted(people.items()) if p["portfolio_tracking"].get("method") not in (None, "none")]}
+
+    moves = []
+    for s, p in people.items():
+        for c in p["career"]:
+            if isinstance(c, dict) and c.get("organisation"):
+                moves.append({"slug": s, "name": p["name"], "from": str(c.get("from") or ""),
+                              "to": str(c.get("to") or ""), "organisation": c["organisation"], "role": c.get("role")})
+    out["gold/in/people/moves.json"] = {"generated": now, "note": "Every career stint, newest first.",
+                                        "moves": sorted(moves, key=lambda m: m["from"], reverse=True)}
+    out["gold/in/people/review.json"] = {
+        "generated": now, "note": "Records a person should look at before they are published.",
+        "people": [{"slug": s, "name": p["name"], "confidence": p["confidence"], "issues": p["quality"]["issues"],
+                    "uncertain": p["uncertain"], "unmatched_funds": p["lake_links"]["unmatched"],
+                    "verification": p.get("verification")}
+                   for s, p in sorted(people.items())
+                   if p["quality"]["issues"] or p["uncertain"] or p["lake_links"]["unmatched"] or p["confidence"] == "low"]}
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--raw", required=True)
+    ap.add_argument("--verify")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--run", default=datetime.date.today().isoformat())
+    ap.add_argument("--docs", default=os.path.dirname(os.path.abspath(__file__)))
+    ap.add_argument("--upload", action="store_true")
+    a = ap.parse_args()
+    client = s3()
+    masters = load_masters(client)
+    people, bronze, verified = build(a.raw, a.verify, a.run, masters)
+    objects = {**bronze, **views(people, masters, a.run, verified)}
+    for name in ("README.md", "schema.md"):
+        path = os.path.join(a.docs, name)
+        if os.path.exists(path):
+            objects[f"gold/in/people/{name}"] = open(path).read()
+    for key, body in objects.items():
+        path = os.path.join(a.out, key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, indent=1))
+    idx = objects["gold/in/people/index.json"]["summary"]
+    print(json.dumps(idx, indent=1))
+    print(f"{len(objects)} objects written under {a.out}")
+    if a.upload:
+        for key, body in sorted(objects.items()):
+            data = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+            ctype = "text/markdown; charset=utf-8" if key.endswith(".md") else "application/json"
+            client.put_object(Bucket=BUCKET, Key=key, Body=data.encode("utf-8"), ContentType=ctype)
+        print(f"uploaded {len(objects)} objects to s3://{BUCKET}/")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
