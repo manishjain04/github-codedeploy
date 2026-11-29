@@ -1,4 +1,4 @@
-# India investment veterans — knowledge base (v1, first pass)
+# India investment veterans — knowledge base (v1)
 
 People behind India's asset managers: mutual fund CEOs, CIOs and senior fund managers, PMS and AIF
 founders, the industry's institution builders, well-followed individual investors, debt and
@@ -11,9 +11,10 @@ known calls, legacy, how their portfolio can be followed, and the sources behind
 
 ## Read this first
 
-This is a **first pass, not a checked reference**. It was researched from live web search results
-on 2026-11-29; the research agents could not open the underlying pages (the session's network
-blocked them) and the search budget ran out before the second, independent check. So:
+This is a **first pass, not a checked reference**. It was researched on 2026-11-29, mostly from
+live web search results. A second wave re-checked the highest-impact records independently and
+read Trendlyne (exchange shareholding) and PMS Bazaar (firm pages) directly. Most records have
+still had no independent re-check. So:
 
 - Each record carries `confidence`, an `uncertain` list, and `quality.issues`. Use them.
 - `gold/in/people/review.json` lists every record that needs a person's eye before it is shown
@@ -35,6 +36,8 @@ blocked them) and the search budget ran out before the second, independent check
 | `gold/in/people/by_scheme.json` | AMFI scheme code → the people in this KB who manage it. Joins to `gold/in/mf/holdings/latest/<code>.json`. |
 | `gold/in/people/tracking.json` | How each person's portfolio can be followed: monthly MF disclosure (scheme codes), exchange shareholding names, PMS factsheets. |
 | `gold/in/people/moves.json` | Every career stint, newest first. |
+| `gold/in/people/wiki/` | The wiki: `index.html` plus `people.json` (all profiles, one per line). |
+| `learn/courses/veterans/` | The same wiki inside the learn site, with the site menu. Listed under Learn > Reference. |
 | `gold/in/people/review.json` | The review queue: open issues, unverified claims, fund names that did not match AMFI. |
 
 ## Links into the rest of the lake
@@ -55,4 +58,9 @@ python3 in_people_kb/build.py --raw <research dir> --verify <checks dir> --out <
 ```
 
 A checks file is `{"checks":[{"slug","verdict":"confirmed|corrected|unverifiable","patch":{...},"notes","sources":[...]}]}`;
-patches are applied over the researched record and recorded under `verification`.
+patches are applied over the researched record. Files named `v*.json` are independent re-checks
+(recorded under `verification`); files named `d*.json` are passes over one source site (recorded
+under `checks`). The wiki page source is `in_people_kb/wiki/index.html`.
+
+The Learn menu entry was added by hand to the built `gold/charts/menu.js`. Add it to
+`web/menu.d/90-learn.js` in FOWCode, or the next `build_menu.py` run will drop it.

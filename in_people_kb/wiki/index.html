@@ -1,0 +1,276 @@
+<title>India Fund Veterans Wiki</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a register. Sticky search bar, a dense directory of people, and a long-form entry per person
+   with a fixed facts column on wide screens. Data-first; colour only carries confidence and status. */
+:root {
+  --bg: #f6f8f7; --surface: #ffffff; --sunk: #ecf0ee; --line: #d5dcd9;
+  --fg: #14211f; --muted: #5a6966; --accent: #0b6b5a; --accent-fg: #ffffff; --accent-soft: #dcefe9;
+  --good: #1f7a4d; --warn: #9a6400; --bad: #a8322a; --warn-soft: #fbf1d9; --bad-soft: #f9e3e0;
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1716; --surface: #17211f; --sunk: #1d2927; --line: #2c3a37;
+  --fg: #e6eeeb; --muted: #94a5a1; --accent: #4fc3a7; --accent-fg: #06201a; --accent-soft: #17352e;
+  --good: #58c38a; --warn: #e0b04a; --bad: #ef8a80; --warn-soft: #33290f; --bad-soft: #3a1c19; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1716; --surface: #17211f; --sunk: #1d2927; --line: #2c3a37;
+  --fg: #e6eeeb; --muted: #94a5a1; --accent: #4fc3a7; --accent-fg: #06201a; --accent-soft: #17352e;
+  --good: #58c38a; --warn: #e0b04a; --bad: #ef8a80; --warn-soft: #33290f; --bad-soft: #3a1c19; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); margin: 0 }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
+a { color: var(--accent); text-decoration: none } a:hover { text-decoration: underline }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; background: var(--surface); border-bottom: 1px solid var(--line) }
+.bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-block: 10px }
+.wk-brand { font: 700 18px/1.1 var(--display); color: var(--fg); letter-spacing: -.01em }
+.nav { display: flex; gap: 14px; font-weight: 500 } .nav a { color: var(--muted) } .nav a[aria-current] { color: var(--fg) }
+.search { flex: 1 1 220px; min-width: 0 }
+.search input { width: 100%; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg) }
+
+main { padding-block: 22px 60px }
+h1 { font: 700 clamp(26px, 4vw, 38px)/1.08 var(--display); letter-spacing: -.02em; margin: 0; text-wrap: balance }
+h2 { font: 700 19px/1.2 var(--display); margin: 0 0 10px; letter-spacing: -.01em }
+.lede { color: var(--muted); max-width: 68ch; margin: 8px 0 0 }
+.label { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted) }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums }
+
+.notice { background: var(--warn-soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 16px 0; max-width: 80ch }
+.notice strong { color: var(--warn) }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; align-items: center }
+.chip { font: 500 13px/1 var(--body); padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent) }
+.chip .num { opacity: .7; margin-left: 4px; font-size: 12px }
+select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg) }
+.count { color: var(--muted); margin: 10px 0 }
+
+.rows { border-top: 1px solid var(--line) }
+.row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) auto; gap: 4px 16px; padding: 11px 4px; border-bottom: 1px solid var(--line); color: inherit; align-items: baseline }
+.row:hover { background: var(--sunk); text-decoration: none }
+.row .nm { font-weight: 600 } .row .org { color: var(--muted); min-width: 0 }
+.row .tags { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap }
+.row .kf { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px }
+@media (max-width: 640px) { .row { grid-template-columns: minmax(0, 1fr) auto } .row .org { grid-column: 1 / -1; grid-row: 2 } }
+
+.tag { font: 500 11px/1 var(--mono); padding: 4px 7px; border-radius: 4px; background: var(--sunk); color: var(--muted); white-space: nowrap }
+.tag.high { background: var(--accent-soft); color: var(--good) } .tag.medium { background: var(--warn-soft); color: var(--warn) } .tag.low { background: var(--bad-soft); color: var(--bad) }
+.tag.dead { background: var(--sunk); color: var(--fg) } .tag.ok { background: var(--accent-soft); color: var(--accent) }
+
+.entry { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 34px; margin-top: 22px; align-items: start }
+@media (max-width: 860px) { .entry { grid-template-columns: minmax(0, 1fr) } }
+.entry section { margin-bottom: 26px; min-width: 0 } .entry p { margin: 0 0 10px; max-width: 68ch }
+.entry ul { margin: 0; padding-left: 18px; max-width: 68ch } .entry li { margin-bottom: 5px }
+.facts { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px }
+.facts dl { margin: 0; display: grid; gap: 10px } .facts dt { margin-bottom: 2px } .facts dd { margin: 0; overflow-wrap: anywhere }
+.head .role { font-size: 17px; margin-top: 6px } .head .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px }
+.check { background: var(--warn-soft); border-left: 3px solid var(--warn); padding: 12px 14px; border-radius: 0 8px 8px 0 }
+.check h2 { font-size: 15px; color: var(--warn) }
+.tl { list-style: none; padding: 0 !important; display: grid; gap: 8px }
+.tl li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; margin: 0 }
+.tl .yr { font: 12.5px/1.7 var(--mono); color: var(--muted) }
+.scroll { overflow-x: auto } table { border-collapse: collapse; width: 100%; font-size: 14px }
+th { text-align: left; font: 500 11px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top } td.num, th.num { text-align: right; padding-right: 0; padding-left: 10px }
+.src li { overflow-wrap: anywhere; font-size: 13.5px } .src .s { color: var(--muted) }
+.back { display: inline-block; margin-bottom: 14px; color: var(--muted) }
+.houses { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0 28px }
+.houses a { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); color: inherit }
+.empty { color: var(--muted); padding: 30px 0 }
+</style>
+
+<header class="bar"><div class="wrap">
+  <a class="wk-brand" href="#">India Fund Veterans</a>
+  <nav class="nav" aria-label="Sections"><a href="#" id="nav-people">People</a><a href="#houses" id="nav-houses">Fund houses</a><a href="#review" id="nav-review">Needs checking</a></nav>
+  <div class="search"><input id="q" type="search" placeholder="Search a name, firm, fund or stock" autocomplete="off" aria-label="Search"></div>
+</div></header>
+<main class="wrap" id="app"><p class="empty">Loading the register…</p></main>
+
+<script>
+(function () {
+  var SEG = { mutual_fund: "Mutual fund", pms_aif: "PMS / AIF", founder_leader: "Founder / leader", superinvestor: "Individual investor",
+              fixed_income: "Fixed income", insurance_pension: "Insurance / pension", offshore_india: "Offshore India" };
+  var people = [], bySlug = {}, state = { seg: "", conf: "", status: "", sort: "name" };
+  var app = document.getElementById("app"), q = document.getElementById("q");
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function arr(v) { return Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]); }
+  function text(v) { return typeof v === "string" ? v : (v && typeof v === "object" ? (v.name || v.what || v.title || JSON.stringify(v)) : String(v == null ? "" : v)); }
+  function cr(n) { return typeof n === "number" ? "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 1 }) + " cr" : ""; }
+  function safeUrl(u) { return /^https?:\/\//i.test(u || "") ? u : ""; }
+  function statusTag(p) {
+    if (p.status === "deceased") return '<span class="tag dead">Deceased' + (p.died ? " " + esc(p.died) : "") + "</span>";
+    if (p.status === "retired") return '<span class="tag">Retired</span>';
+    if (p.status !== "active") return '<span class="tag">Status unclear</span>';
+    return "";
+  }
+  function confTag(p) { return '<span class="tag ' + esc(p.confidence) + '">' + esc(p.confidence) + " confidence</span>"; }
+  function rechecked(p) { return p.verification && (p.verification.verdict === "confirmed" || p.verification.verdict === "corrected"); }
+  function haystack(p) {
+    if (!p._h) {
+      var L = p.lake_links || {}, T = p.portfolio_tracking || {};
+      p._h = [p.name, arr(p.aliases).join(" "), (p.current || {}).organisation, (p.current || {}).role,
+              arr(p.funds_managed_current).map(text).join(" "), arr(L.schemes).map(function (s) { return s.name; }).join(" "),
+              arr(T.names_in_filings).join(" "), arr(T.top_holdings).map(function (h) { return h.stock; }).join(" "),
+              arr(p.career).map(function (c) { return c && c.organisation; }).join(" "), arr(p.known_for).map(text).join(" ")].join(" ").toLowerCase();
+    }
+    return p._h;
+  }
+  function row(p) {
+    var c = p.current || {};
+    return '<a class="row" href="#' + esc(p.slug) + '"><span class="nm">' + esc(p.name) + '</span><span class="org">' +
+      esc([c.role, c.organisation].filter(Boolean).join(" · ") || "—") + '</span><span class="tags"><span class="tag">' + esc(SEG[p.segment] || p.segment) +
+      "</span>" + statusTag(p) + '<span class="tag ' + esc(p.confidence) + '">' + esc(p.confidence) + "</span></span>" +
+      (arr(p.known_for)[0] ? '<span class="kf">' + esc(text(arr(p.known_for)[0])) + "</span>" : "") + "</a>";
+  }
+
+  function home() {
+    var term = q.value.trim().toLowerCase();
+    var list = people.filter(function (p) {
+      return (!state.seg || p.segment === state.seg) && (!state.conf || p.confidence === state.conf) &&
+             (!state.status || p.status === state.status) && (!term || haystack(p).indexOf(term) >= 0);
+    });
+    list.sort(function (a, b) {
+      if (state.sort === "exp") return (b.experience_years || 0) - (a.experience_years || 0) || a.name.localeCompare(b.name);
+      if (state.sort === "conf") { var o = { high: 0, medium: 1, low: 2 }; return o[a.confidence] - o[b.confidence] || a.name.localeCompare(b.name); }
+      return a.name.localeCompare(b.name);
+    });
+    var counts = {}; people.forEach(function (p) { counts[p.segment] = (counts[p.segment] || 0) + 1; });
+    var chips = '<button class="chip" data-seg="" aria-pressed="' + (!state.seg) + '">Everyone<span class="num">' + people.length + "</span></button>" +
+      Object.keys(SEG).filter(function (k) { return counts[k]; }).map(function (k) {
+        return '<button class="chip" data-seg="' + k + '" aria-pressed="' + (state.seg === k) + '">' + SEG[k] + '<span class="num">' + counts[k] + "</span></button>"; }).join("");
+    var checked = people.filter(rechecked).length;
+    app.innerHTML = "<h1>The people behind India's money managers</h1>" +
+      '<p class="lede">Fund house founders, chief investment officers, star fund managers, PMS veterans and widely followed investors: where they are now, how they got there, what they run and what they are remembered for.</p>' +
+      '<p class="notice"><strong>First-pass research.</strong> Compiled on 29 Nov 2026 mostly from search results. ' + checked + " of " + people.length +
+      ' entries have had an independent re-check. Each entry shows its confidence and what is still unverified. Not investment advice.</p>' +
+      '<div class="filters" role="group" aria-label="Filter by segment">' + chips + "</div>" +
+      '<div class="filters"><label class="label" for="f-status">Status</label><select id="f-status"><option value="">Any</option><option value="active">Active</option><option value="retired">Retired</option><option value="deceased">Deceased</option><option value="unknown">Unclear</option></select>' +
+      '<label class="label" for="f-conf">Confidence</label><select id="f-conf"><option value="">Any</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>' +
+      '<label class="label" for="f-sort">Sort</label><select id="f-sort"><option value="name">Name</option><option value="exp">Experience</option><option value="conf">Confidence</option></select></div>' +
+      '<p class="count"><span class="num">' + list.length + "</span> " + (list.length === 1 ? "person" : "people") + (term ? ' matching "' + esc(q.value.trim()) + '"' : "") + "</p>" +
+      (list.length ? '<div class="rows">' + list.map(row).join("") + "</div>" : '<p class="empty">Nobody matches. Clear the search or the filters.</p>');
+    document.getElementById("f-status").value = state.status; document.getElementById("f-conf").value = state.conf; document.getElementById("f-sort").value = state.sort;
+  }
+
+  function list(title, items) {
+    items = arr(items).map(text).filter(Boolean);
+    return items.length ? "<section><h2>" + title + "</h2><ul>" + items.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul></section>" : "";
+  }
+  function para(title, t) { return t ? "<section><h2>" + title + "</h2><p>" + esc(text(t)) + "</p></section>" : ""; }
+
+  function person(p) {
+    var c = p.current || {}, L = p.lake_links || {}, T = p.portfolio_tracking || {}, Q = p.quality || {}, h = [];
+    h.push('<a class="back" href="#">← All people</a><div class="head"><h1>' + esc(p.name) + "</h1>");
+    if (c.role || c.organisation) h.push('<div class="role">' + esc([c.role, c.organisation].filter(Boolean).join(", ")) + (c.since ? ' <span class="label">since ' + esc(c.since) + "</span>" : "") + "</div>");
+    h.push('<div class="tags"><span class="tag">' + esc(SEG[p.segment] || p.segment) + "</span>" + statusTag(p) + confTag(p) +
+      (rechecked(p) ? '<span class="tag ok">Re-checked ' + esc(p.verification.checked_on || "") + "</span>" : '<span class="tag">Not re-checked</span>') + "</div></div>");
+    h.push('<div class="entry"><div>');
+
+    var doubts = arr(Q.issues).concat(arr(p.uncertain).map(text));
+    if (doubts.length || (p.verification && p.verification.notes))
+      h.push('<section class="check"><h2>Check before relying on this</h2>' + (p.verification && p.verification.notes ? "<p><strong>Re-check:</strong> " + esc(p.verification.notes) + "</p>" : "") +
+        (doubts.length ? "<ul>" + doubts.map(function (d) { return "<li>" + esc(d) + "</li>"; }).join("") + "</ul>" : "") + "</section>");
+
+    h.push(list("Known for", p.known_for));
+    var career = arr(p.career).filter(function (x) { return x && typeof x === "object"; });
+    if (career.length) h.push("<section><h2>Career</h2><ul class=\"tl\">" + career.map(function (x) {
+      return '<li><span class="yr">' + esc([x.from, x.to].filter(Boolean).join("–") || "—") + "</span><span><strong>" + esc(x.organisation || "") + "</strong>" +
+        (x.role ? " · " + esc(x.role) : "") + (x.note ? '<br><span class="s" style="color:var(--muted)">' + esc(x.note) + "</span>" : "") + "</span></li>"; }).join("") + "</ul></section>");
+
+    var funds = arr(p.funds_managed_current).filter(function (x) { return x && typeof x === "object" && x.name; });
+    if (funds.length) {
+      var codes = {}; arr(L.schemes).forEach(function (s) { codes[s.as_written] = s; });
+      h.push('<section><h2>Runs now</h2><div class="scroll"><table><thead><tr><th>Fund or strategy</th><th>Type</th><th>Since</th><th class="num">AMFI code</th></tr></thead><tbody>' +
+        funds.map(function (f) { var s = codes[f.name], cd = s ? (s.codes.direct || s.codes.regular || s.codes.none || "") : "";
+          return "<tr><td>" + esc(s ? s.name : f.name) + (f.aum_cr ? ' <span class="label">' + esc(cr(f.aum_cr)) + (f.aum_as_on ? " · " + esc(f.aum_as_on) : "") + "</span>" : "") + "</td><td>" + esc((f.vehicle || "").replace("_", " ")) +
+            "</td><td>" + esc(f.since || "") + '</td><td class="num">' + esc(cd) + "</td></tr>"; }).join("") + "</tbody></table></div></section>");
+    }
+    h.push(para("How they invest", p.style)); h.push(list("Principles", p.philosophy_points));
+    var calls = arr(p.notable_calls).filter(function (x) { return x && typeof x === "object"; });
+    if (calls.length) h.push("<section><h2>Notable calls</h2><ul>" + calls.map(function (x) {
+      return "<li>" + (x.type ? '<span class="tag ' + (x.type === "win" ? "high" : "low") + '">' + esc(x.type) + "</span> " : "") + "<strong>" + esc(x.what || "") + "</strong>" +
+        (x.when ? " (" + esc(x.when) + ")" : "") + (x.detail ? ". " + esc(x.detail) : "") + "</li>"; }).join("") + "</ul></section>");
+    h.push(para("Track record", p.track_record)); h.push(para("Legacy", p.legacy));
+
+    var hold = arr(T.top_holdings);
+    if (hold.length) h.push('<section><h2>Disclosed holdings</h2><p class="lede" style="margin-bottom:10px">Stakes above 1% as filed with the exchanges, compiled by Trendlyne. Smaller positions are not public.</p><div class="scroll"><table><thead><tr><th>Stock</th><th>Held as</th><th>Quarter</th><th class="num">Stake</th><th class="num">Value</th></tr></thead><tbody>' +
+      hold.map(function (x) { return "<tr><td>" + esc(x.stock) + "</td><td>" + esc(x.held_as || "") + "</td><td>" + esc(x.quarter || "") + '</td><td class="num">' + (typeof x.pct === "number" ? x.pct + "%" : "") + '</td><td class="num">' + esc(cr(x.value_cr)) + "</td></tr>"; }).join("") + "</tbody></table></div></section>");
+
+    var con = arr(p.controversies).filter(function (x) { return x && typeof x === "object" && x.what; });
+    if (con.length) h.push("<section><h2>Regulatory and other matters</h2><ul>" + con.map(function (x) { return "<li>" + esc(x.what) + (x.when ? " (" + esc(x.when) + ")" : "") + (x.status ? ". <em>" + esc(x.status) + "</em>" : "") + "</li>"; }).join("") + "</ul></section>");
+    h.push(list("Books, letters and interviews", p.books_media)); h.push(list("Awards", p.awards));
+    var src = arr(p.sources).filter(function (s) { return s && safeUrl(s.url); });
+    if (src.length) h.push('<section><h2>Sources</h2><ul class="src">' + src.map(function (s) {
+      return '<li><a href="' + esc(safeUrl(s.url)) + '" target="_blank" rel="noopener">' + esc(s.title || s.url) + "</a>" + (s.date ? ' <span class="num s">' + esc(s.date) + "</span>" : "") + (s.supports ? '<br><span class="s">' + esc(s.supports) + "</span>" : "") + "</li>"; }).join("") + "</ul></section>");
+    h.push("</div><aside class=\"facts\"><dl>");
+
+    function fact(k, v) { if (v) h.push('<div><dt class="label">' + k + "</dt><dd>" + v + "</dd></div>"); }
+    fact("Born", p.born ? esc(p.born) + (p.died ? " – " + esc(p.died) : "") : "");
+    fact("Experience", p.experience_years ? '<span class="num">' + esc(p.experience_years) + "</span> years" : "");
+    fact("Education", arr(p.education).map(function (e) { return esc(text(e)); }).join("<br>"));
+    if (L.amc_id) fact("Fund house", '<a href="#h-' + esc(L.amc_id) + '">' + esc(c.organisation || L.amc_id) + "</a>");
+    var ha = p.house_aum || {}; fact("Firm assets", ha.value_cr ? esc(cr(ha.value_cr)) + (ha.as_on ? '<br><span class="label">' + esc(ha.as_on) + "</span>" : "") + (ha.what ? '<br><span style="color:var(--muted)">' + esc(ha.what) + "</span>" : "") : "");
+    fact("Role last confirmed", c.verified_from_source_dated ? '<span class="num">' + esc(c.verified_from_source_dated) + "</span>" : "");
+    var how = { mf_monthly_disclosure: "Monthly mutual fund portfolio disclosure", exchange_shareholding_over_1pct: "Exchange shareholding filings (stakes above 1%)",
+                pms_factsheet: "Firm factsheets", bulk_block_deals: "Bulk and block deals", offshore_filings: "Offshore fund filings" }[T.method];
+    fact("How to follow the portfolio", how ? esc(how) + (T.notes ? '<br><span style="color:var(--muted)">' + esc(T.notes) + "</span>" : "") : "");
+    fact("Names in filings", arr(T.names_in_filings).map(function (n) { return esc(text(n)); }).join("<br>"));
+    fact("Trendlyne pages", arr(T.trendlyne).filter(function (t) { return safeUrl(t.url); }).map(function (t) { return '<a href="' + esc(t.url) + '" target="_blank" rel="noopener">' + esc(t.name) + "</a>"; }).join("<br>"));
+    fact("Connected to", arr(p.related_people).map(function (r) { var s = String(text(r)); var hit = bySlug[s] || people.filter(function (x) { return x.name.toLowerCase() === s.toLowerCase(); })[0];
+      return hit ? '<a href="#' + esc(hit.slug) + '">' + esc(hit.name) + "</a>" : esc(/^[a-z0-9-]+$/.test(s) ? s.split("-").map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ") : s); }).join("<br>"));
+    h.push("</dl></aside></div>");
+    app.innerHTML = h.join("");
+  }
+
+  function houses(id) {
+    var map = {};
+    people.forEach(function (p) { var L = p.lake_links || {}; if (L.amc_id) (map[L.amc_id] = map[L.amc_id] || []).push(p); });
+    function label(k) { return k.replace(/-mutual-fund$/, "").split("-").map(function (w) { return w.length <= 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1); }).join(" "); }
+    if (id && map[id]) {
+      app.innerHTML = '<a class="back" href="#houses">← All fund houses</a><h1>' + esc(label(id)) + ' Mutual Fund</h1><p class="lede">People in this register currently placed at this fund house, with the schemes matched to the AMFI master.</p>' +
+        '<div class="rows" style="margin-top:18px">' + map[id].sort(function (a, b) { return a.name.localeCompare(b.name); }).map(row).join("") + "</div>";
+      return;
+    }
+    var keys = Object.keys(map).sort(function (a, b) { return map[b].length - map[a].length || a.localeCompare(b); });
+    app.innerHTML = '<h1>Fund houses</h1><p class="lede">Mutual fund houses with at least one person in the register. PMS and AIF firms appear on each person\'s entry.</p><div class="houses" style="margin-top:18px">' +
+      keys.map(function (k) { return '<a href="#h-' + esc(k) + '"><span>' + esc(label(k)) + '</span><span class="num">' + map[k].length + "</span></a>"; }).join("") + "</div>";
+  }
+
+  function review() {
+    var list = people.filter(function (p) { return p.confidence === "low" || arr((p.quality || {}).issues).length; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    app.innerHTML = '<h1>Needs checking</h1><p class="lede">Entries with low confidence or an open issue. Start here before quoting anything from the register.</p><p class="count"><span class="num">' + list.length + "</span> entries</p>" +
+      '<div class="rows">' + list.map(function (p) { var i = arr((p.quality || {}).issues)[0] || text(arr(p.uncertain)[0]) || ""; var c = p.current || {};
+        return '<a class="row" href="#' + esc(p.slug) + '"><span class="nm">' + esc(p.name) + '</span><span class="org">' + esc(c.organisation || "—") + '</span><span class="tags"><span class="tag ' + esc(p.confidence) + '">' + esc(p.confidence) + "</span></span>" + (i ? '<span class="kf">' + esc(i) + "</span>" : "") + "</a>"; }).join("") + "</div>";
+  }
+
+  function route() {
+    var hsh = decodeURIComponent(location.hash.replace(/^#/, ""));
+    ["people", "houses", "review"].forEach(function (n) { document.getElementById("nav-" + n).removeAttribute("aria-current"); });
+    if (hsh === "houses" || hsh.indexOf("h-") === 0) { document.getElementById("nav-houses").setAttribute("aria-current", "page"); houses(hsh.slice(2)); }
+    else if (hsh === "review") { document.getElementById("nav-review").setAttribute("aria-current", "page"); review(); }
+    else if (bySlug[hsh]) person(bySlug[hsh]);
+    else { document.getElementById("nav-people").setAttribute("aria-current", "page"); home(); }
+    if (hsh) window.scrollTo(0, 0);
+  }
+
+  app.addEventListener("click", function (e) { var b = e.target.closest("[data-seg]"); if (b) { state.seg = b.getAttribute("data-seg"); home(); } });
+  app.addEventListener("change", function (e) {
+    if (e.target.id === "f-status") state.status = e.target.value; else if (e.target.id === "f-conf") state.conf = e.target.value; else if (e.target.id === "f-sort") state.sort = e.target.value; else return;
+    home();
+  });
+  q.addEventListener("input", function () { if (location.hash && location.hash !== "#") { location.hash = ""; } else home(); });
+  window.addEventListener("hashchange", route);
+
+  fetch("people.json").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (d) {
+    people = d; people.forEach(function (p) { bySlug[p.slug] = p; }); route();
+  }).catch(function () { app.innerHTML = '<p class="empty">The register data (people.json) could not be loaded. Reload the page; if it still fails, the data file is missing next to this page.</p>'; });
+})();
+</script>

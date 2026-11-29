@@ -368,6 +368,33 @@ def views(people, masters, run, verified):
     return out
 
 
+CHARTS = "https://fowdeltalake.s3.ap-south-1.amazonaws.com/gold/charts/"
+LEARN_KEY = "learn/courses/veterans/"
+
+
+def wiki(people, docs):
+    """The wiki is one page plus people.json. It is written twice: a plain copy next to the data, and a copy
+    inside the learn site that carries the site's top menu (same pattern as learn/courses/bonds/index.html)."""
+    path = os.path.join(docs, "wiki", "index.html")
+    if not os.path.exists(path):
+        return {}
+    page = open(path).read()
+    head, body = page.split("</style>", 1)
+    head += "</style>"
+    data = "[\n" + ",\n".join(json.dumps(p, ensure_ascii=False, separators=(",", ":"))
+                               for _, p in sorted(people.items())) + "\n]\n"
+    shell = ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n'
+             '<meta name="viewport" content="width=device-width,initial-scale=1">\n{pre}{head}\n</head>\n<body>\n{nav}{body}{post}</body>\n</html>\n')
+    plain = shell.format(pre="", head=head, nav="", body=body, post="")
+    learn = shell.format(
+        pre='<link rel="stylesheet" href="../../style.css">\n', head=head,
+        nav='<nav class="topnav" id="topnav"></nav>\n', body=body,
+        post=f'<script src="{CHARTS}theme.js"></script>\n<script src="{CHARTS}menu.js"></script>\n<script>renderMenu();</script>\n')
+    # under the site menu the wiki's own bar sticks below nothing: the menu scrolls away with the page
+    return {"gold/in/people/wiki/index.html": plain, "gold/in/people/wiki/people.json": data,
+            LEARN_KEY + "index.html": learn, LEARN_KEY + "people.json": data}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", required=True)
@@ -385,6 +412,7 @@ def main():
         path = os.path.join(a.docs, name)
         if os.path.exists(path):
             objects[f"gold/in/people/{name}"] = open(path).read()
+    objects.update(wiki(people, a.docs))
     for key, body in objects.items():
         path = os.path.join(a.out, key)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -399,7 +427,8 @@ def main():
         def put(item):
             key, body = item
             data = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, separators=(",", ":"))
-            ctype = "text/markdown; charset=utf-8" if key.endswith(".md") else "application/json"
+            ctype = ("text/markdown; charset=utf-8" if key.endswith(".md") else
+                     "text/html; charset=utf-8" if key.endswith(".html") else "application/json")
             client.put_object(Bucket=BUCKET, Key=key, Body=data.encode("utf-8"), ContentType=ctype)
 
         with ThreadPoolExecutor(8) as pool:
