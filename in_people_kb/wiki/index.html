@@ -84,11 +84,20 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 .houses { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0 28px }
 .houses a { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); color: inherit }
 .empty { color: var(--muted); padding: 30px 0 }
+.bars { display: grid; gap: 7px; margin-top: 14px }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 44px; gap: 12px; align-items: center; color: inherit }
+.bar-row:hover { text-decoration: none } .bar-row:hover .bar-fill { opacity: .8 }
+.bar-row .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .bar-row .who small { color: var(--muted) }
+.bar-track { background: var(--sunk); border-radius: 3px; height: 14px; overflow: hidden } .bar-fill { background: var(--accent); height: 100%; border-radius: 3px; min-width: 2px }
+.bar-row.plain .bar-fill { background: var(--muted) }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0 }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px } .stat b { display: block; font: 700 26px/1.1 var(--display) }
+@media (max-width: 560px) { .bar-row { grid-template-columns: minmax(0, 1fr) 40px } .bar-track { grid-column: 1 / -1; grid-row: 2 } }
 </style>
 
 <header class="bar"><div class="wrap">
   <a class="wk-brand" href="#">India Fund Veterans</a>
-  <nav class="nav" aria-label="Sections"><a href="#" id="nav-people">People</a><a href="#houses" id="nav-houses">Fund houses</a><a href="#review" id="nav-review">Needs checking</a></nav>
+  <nav class="nav" aria-label="Sections"><a href="#" id="nav-people">People</a><a href="#houses" id="nav-houses">Fund houses</a><a href="#map" id="nav-map">Manager map</a><a href="#review" id="nav-review">Needs checking</a></nav>
   <div class="search"><input id="q" type="search" placeholder="Search a name, firm, fund or stock" autocomplete="off" aria-label="Search"></div>
 </div></header>
 <main class="wrap" id="app"><p class="empty">Loading the register…</p></main>
@@ -256,6 +265,25 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
         "</td><td>" + esc(m.schemes.slice(0, 3).map(function (x) { return x.scheme; }).join(", ")) + (m.schemes.length > 3 ? " …" : "") + "</td></tr>"; }).join("") + "</tbody></table></div>";
   }
 
+  function mapView() {
+    var hs = roster.houses, ms = roster.managers;
+    if (!hs.length) { app.innerHTML = '<h1>Manager map</h1><p class="empty">No fund house factsheets have been read yet.</p>'; return; }
+    var schemes = hs.reduce(function (a, h) { return a + h.schemes; }, 0), matched = hs.reduce(function (a, h) { return a + h.matched_to_amfi; }, 0);
+    var inReg = ms.filter(function (m) { return m.slug && bySlug[m.slug]; }).length;
+    var pick = state.mapHouse || "", list = ms.filter(function (m) { return !pick || m.house === pick; }).slice().sort(function (a, b) { return b.schemes.length - a.schemes.length || a.name.localeCompare(b.name); });
+    var top = list.slice(0, pick ? 200 : 40), max = top.length ? top[0].schemes.length : 1;
+    app.innerHTML = '<h1>Who runs what</h1><p class="lede">Every scheme and its named managers, read from each fund house\'s own monthly factsheet and matched to AMFI scheme codes. A scheme with several managers counts once for each of them.</p>' +
+      '<div class="stats"><div class="stat"><b class="num">' + hs.length + '</b>fund houses read</div><div class="stat"><b class="num">' + schemes + '</b>schemes</div><div class="stat"><b class="num">' + (schemes ? Math.round(100 * matched / schemes) : 0) + '%</b>matched to AMFI codes</div><div class="stat"><b class="num">' + ms.length + '</b>managers named</div><div class="stat"><b class="num">' + inReg + "</b>have an entry here</div></div>" +
+      '<h2>Coverage by fund house</h2><div class="scroll"><table><thead><tr><th>Fund house</th><th>Source</th><th>Data as on</th><th class="num">Schemes</th><th class="num">Matched</th><th class="num">Managers</th></tr></thead><tbody>' +
+      hs.map(function (h) { var n = ms.filter(function (m) { return m.house === h.house; }).length, src = h.source || {};
+        return '<tr><td><a href="#h-' + esc(h.amc_id) + '">' + esc(h.amc) + "</a></td><td>" + (src.kind === "factsheet" ? "Factsheet" : "Website (factsheet not reachable)") + '</td><td class="num" style="text-align:left">' + esc(src.as_on || "") + '</td><td class="num">' + h.schemes + '</td><td class="num">' + h.matched_to_amfi + '</td><td class="num">' + n + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+      '<h2 style="margin-top:30px">Managers by number of schemes</h2><div class="filters" style="margin-top:0"><label class="label" for="f-maphouse">Fund house</label><select id="f-maphouse"><option value="">All (top 40)</option>' +
+      hs.map(function (h) { return '<option value="' + esc(h.house) + '"' + (pick === h.house ? " selected" : "") + ">" + esc(h.amc) + "</option>"; }).join("") + "</select></div>" +
+      '<p class="count">Highlighted bars link to a full entry. Index and ETF managers top the list because one person often runs a house\'s whole passive range.</p><div class="bars">' +
+      top.map(function (m) { var hit = m.slug && bySlug[m.slug], tag = hit ? "a" : "div";
+        return "<" + tag + ' class="bar-row' + (hit ? "" : " plain") + '"' + (hit ? ' href="#' + esc(m.slug) + '"' : "") + '><span class="who">' + esc(m.name) + (pick ? "" : " <small>" + esc(m.house) + "</small>") + '</span><span class="bar-track"><span class="bar-fill" style="display:block;width:' + (100 * m.schemes.length / max).toFixed(1) + '%"></span></span><span class="num" style="text-align:right">' + m.schemes.length + "</span></" + tag + ">"; }).join("") + "</div>";
+  }
+
   function review() {
     var list = people.filter(function (p) { return p.confidence === "low" || arr((p.quality || {}).issues).length; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
     app.innerHTML = '<h1>Needs checking</h1><p class="lede">Entries with low confidence or an open issue. Start here before quoting anything from the register.</p><p class="count"><span class="num">' + list.length + "</span> entries</p>" +
@@ -265,8 +293,9 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 
   function route() {
     var hsh = decodeURIComponent(location.hash.replace(/^#/, ""));
-    ["people", "houses", "review"].forEach(function (n) { document.getElementById("nav-" + n).removeAttribute("aria-current"); });
+    ["people", "houses", "review", "map"].forEach(function (n) { document.getElementById("nav-" + n).removeAttribute("aria-current"); });
     if (hsh === "houses" || hsh.indexOf("h-") === 0) { document.getElementById("nav-houses").setAttribute("aria-current", "page"); houses(hsh.slice(2)); }
+    else if (hsh === "map") { document.getElementById("nav-map").setAttribute("aria-current", "page"); mapView(); }
     else if (hsh === "review") { document.getElementById("nav-review").setAttribute("aria-current", "page"); review(); }
     else if (bySlug[hsh]) person(bySlug[hsh]);
     else { document.getElementById("nav-people").setAttribute("aria-current", "page"); home(); }
@@ -275,6 +304,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 
   app.addEventListener("click", function (e) { var b = e.target.closest("[data-seg]"); if (b) { state.seg = b.getAttribute("data-seg"); home(); } });
   app.addEventListener("change", function (e) {
+    if (e.target.id === "f-maphouse") { state.mapHouse = e.target.value; mapView(); return; }
     if (e.target.id === "f-status") state.status = e.target.value; else if (e.target.id === "f-conf") state.conf = e.target.value; else if (e.target.id === "f-sort") state.sort = e.target.value; else return;
     home();
   });
@@ -283,7 +313,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 
   fetch("people.json").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (d) {
     people = d; people.forEach(function (p) { bySlug[p.slug] = p; }); route();
-    fetch("roster.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (x) { if (x && x.managers) { roster = x; if (location.hash.indexOf("#h-") === 0) route(); } }).catch(function () {});
+    fetch("roster.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (x) { if (x && x.managers) { roster = x; if (location.hash.indexOf("#h-") === 0 || location.hash === "#map") route(); } }).catch(function () {});
   }).catch(function () { app.innerHTML = '<p class="empty">The register data (people.json) could not be loaded. Reload the page; if it still fails, the data file is missing next to this page.</p>'; });
 })();
 </script>

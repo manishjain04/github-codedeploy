@@ -317,6 +317,8 @@ def managers(mgr_dir, people, masters, run):
                 r.update(name=TITLES.sub("", m["name"]).strip(), house=house, amc_id=amc["id"])
                 r["schemes"].append({"scheme": row["scheme"], "codes": row["codes"], "category": row["category"],
                                      "since": m.get("since"), "role": m.get("role"), "match": how})
+        if not rows:
+            continue                               # house attempted but nothing readable; see its bronze file
         houses.append({"house": house, "amc": amc["name"], "amc_id": amc["id"], "source": src,
                        "schemes": len(rows), "matched_to_amfi": matched,
                        "unmatched": [r["as_printed"] for r in rows if not r["codes"]],
