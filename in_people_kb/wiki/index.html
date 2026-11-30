@@ -97,7 +97,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 (function () {
   var SEG = { mutual_fund: "Mutual fund", pms_aif: "PMS / AIF", founder_leader: "Founder / leader", superinvestor: "Individual investor",
               fixed_income: "Fixed income", insurance_pension: "Insurance / pension", offshore_india: "Offshore India" };
-  var people = [], bySlug = {}, state = { seg: "", conf: "", status: "", sort: "name" };
+  var people = [], bySlug = {}, roster = { houses: [], managers: [] }, state = { seg: "", conf: "", status: "", sort: "name" };
   var app = document.getElementById("app"), q = document.getElementById("q");
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -188,9 +188,10 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
     var funds = arr(p.funds_managed_current).filter(function (x) { return x && typeof x === "object" && x.name; });
     if (funds.length) {
       var codes = {}; arr(L.schemes).forEach(function (s) { codes[s.as_written] = s; });
-      h.push('<section><h2>Runs now</h2><div class="scroll"><table><thead><tr><th>Fund or strategy</th><th>Type</th><th>Since</th><th class="num">AMFI code</th></tr></thead><tbody>' +
+      var ss = L.schemes_source;
+      h.push('<section><h2>Runs now</h2>' + (ss ? '<p class="lede" style="margin:0 0 10px">As named in the fund house\'s own factsheet' + (ss.as_on ? " dated " + esc(ss.as_on) : "") + ". " + (safeUrl(ss.url) ? '<a href="' + esc(ss.url) + '" target="_blank" rel="noopener">Open the factsheet</a>' : "") + "</p>" : "") + '<div class="scroll"><table><thead><tr><th>Fund or strategy</th><th>Type</th><th>Since</th><th class="num">AMFI code</th></tr></thead><tbody>' +
         funds.map(function (f) { var s = codes[f.name], cd = s ? (s.codes.direct || s.codes.regular || s.codes.none || "") : "";
-          return "<tr><td>" + esc(s ? s.name : f.name) + (f.aum_cr ? ' <span class="label">' + esc(cr(f.aum_cr)) + (f.aum_as_on ? " · " + esc(f.aum_as_on) : "") + "</span>" : "") + "</td><td>" + esc((f.vehicle || "").replace("_", " ")) +
+          return "<tr><td>" + esc(s ? s.name : f.name) + (f.aum_cr ? ' <span class="label">' + esc(cr(f.aum_cr)) + (f.aum_as_on ? " · " + esc(f.aum_as_on) : "") + "</span>" : "") + (f.role ? ' <span class="label">' + esc(f.role) + "</span>" : "") + "</td><td>" + esc((f.vehicle || "").replace("_", " ")) +
             "</td><td>" + esc(f.since || "") + '</td><td class="num">' + esc(cd) + "</td></tr>"; }).join("") + "</tbody></table></div></section>");
     }
     h.push(para("How they invest", p.style)); h.push(list("Principles", p.philosophy_points));
@@ -218,6 +219,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
     fact("Education", arr(p.education).map(function (e) { return esc(text(e)); }).join("<br>"));
     if (L.amc_id) fact("Fund house", '<a href="#h-' + esc(L.amc_id) + '">' + esc(c.organisation || L.amc_id) + "</a>");
     var ha = p.house_aum || {}; fact("Firm assets", ha.value_cr ? esc(cr(ha.value_cr)) + (ha.as_on ? '<br><span class="label">' + esc(ha.as_on) + "</span>" : "") + (ha.what ? '<br><span style="color:var(--muted)">' + esc(ha.what) + "</span>" : "") : "");
+    if (L.not_in_factsheet) fact("Schemes", "Not named as a fund manager in this house's latest factsheet.");
     fact("Role last confirmed", c.verified_from_source_dated ? '<span class="num">' + esc(c.verified_from_source_dated) + "</span>" : "");
     var how = { mf_monthly_disclosure: "Monthly mutual fund portfolio disclosure", exchange_shareholding_over_1pct: "Exchange shareholding filings (stakes above 1%)",
                 pms_factsheet: "Firm factsheets", bulk_block_deals: "Bulk and block deals", offshore_filings: "Offshore fund filings" }[T.method];
@@ -236,12 +238,22 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
     function label(k) { return k.replace(/-mutual-fund$/, "").split("-").map(function (w) { return w.length <= 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1); }).join(" "); }
     if (id && map[id]) {
       app.innerHTML = '<a class="back" href="#houses">← All fund houses</a><h1>' + esc(label(id)) + ' Mutual Fund</h1><p class="lede">People in this register currently placed at this fund house, with the schemes matched to the AMFI master.</p>' +
-        '<div class="rows" style="margin-top:18px">' + map[id].sort(function (a, b) { return a.name.localeCompare(b.name); }).map(row).join("") + "</div>";
+        '<div class="rows" style="margin-top:18px">' + map[id].sort(function (a, b) { return a.name.localeCompare(b.name); }).map(row).join("") + "</div>" + rosterBlock(id);
       return;
     }
     var keys = Object.keys(map).sort(function (a, b) { return map[b].length - map[a].length || a.localeCompare(b); });
     app.innerHTML = '<h1>Fund houses</h1><p class="lede">Mutual fund houses with at least one person in the register. PMS and AIF firms appear on each person\'s entry.</p><div class="houses" style="margin-top:18px">' +
       keys.map(function (k) { return '<a href="#h-' + esc(k) + '"><span>' + esc(label(k)) + '</span><span class="num">' + map[k].length + "</span></a>"; }).join("") + "</div>";
+  }
+
+  function rosterBlock(id) {
+    var hs = roster.houses.filter(function (x) { return x.amc_id === id; })[0];
+    var ms = roster.managers.filter(function (m) { return m.amc_id === id; });
+    if (!hs || !ms.length) return '<p class="lede" style="margin-top:26px">The full manager list for this house has not been read from its factsheet yet.</p>';
+    return '<h2 style="margin-top:34px">Every manager in the factsheet</h2><p class="lede" style="margin:0 0 12px">' + ms.length + " managers across " + hs.schemes +
+      " schemes, from the factsheet" + (hs.source && hs.source.as_on ? " dated " + esc(hs.source.as_on) : "") + '.</p><div class="scroll"><table><thead><tr><th>Manager</th><th class="num" style="padding-right:22px">Schemes</th><th>Including</th></tr></thead><tbody>' +
+      ms.map(function (m) { return "<tr><td>" + (m.slug && bySlug[m.slug] ? '<a href="#' + esc(m.slug) + '">' + esc(m.name) + "</a>" : esc(m.name)) + '</td><td class="num" style="padding-right:22px">' + m.schemes.length +
+        "</td><td>" + esc(m.schemes.slice(0, 3).map(function (x) { return x.scheme; }).join(", ")) + (m.schemes.length > 3 ? " …" : "") + "</td></tr>"; }).join("") + "</tbody></table></div>";
   }
 
   function review() {
@@ -271,6 +283,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 
   fetch("people.json").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (d) {
     people = d; people.forEach(function (p) { bySlug[p.slug] = p; }); route();
+    fetch("roster.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (x) { if (x && x.managers) { roster = x; if (location.hash.indexOf("#h-") === 0) route(); } }).catch(function () {});
   }).catch(function () { app.innerHTML = '<p class="empty">The register data (people.json) could not be loaded. Reload the page; if it still fails, the data file is missing next to this page.</p>'; });
 })();
 </script>

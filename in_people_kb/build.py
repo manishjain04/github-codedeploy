@@ -75,7 +75,7 @@ def load_masters(client):
                          "house": house_by_amc.get(a["name"].lower())})
     by_amc = collections.defaultdict(dict)     # amc name -> scheme_key -> {name, codes{plan: code}}
     for r in live:
-        if r[cols["opt"]] != "growth":
+        if r[cols["opt"]] not in ("growth", "other"):      # "other" carries ETFs, which have no growth option
             continue
         e = by_amc[r[cols["amc"]]].setdefault(scheme_key(r[cols["name"]]),
                                               {"name": r[cols["name"]], "category": r[cols["category"]], "codes": {}})
@@ -260,6 +260,115 @@ def link(p, masters):
 
 
 # ---------------------------------------------------------------- build
+# ---------------------------------------------------------------- factsheet managers
+TITLES = re.compile(r"^(mr|ms|mrs|dr|shri|smt)\.?\s+", re.I)
+
+
+def person_key(name):
+    """('srinivasan', ['r']) from 'Mr. R. Srinivasan' — last name plus the given-name tokens."""
+    t = norm(TITLES.sub("", (name or "").strip()))
+    t = re.sub(r"\b(cfa|ca|frm|phd)\b", " ", t).split()
+    return (t[-1], t[:-1]) if t else ("", [])
+
+
+def same_person(a, b):
+    """Same surname and compatible given names: equal, or one is the initial of the other ('r' ~ 'rama')."""
+    (la, ga), (lb, gb) = person_key(a), person_key(b)
+    if not la or la != lb or not ga or not gb:
+        return False
+    x, y = ga[0], gb[0]
+    return x == y or (len(x) == 1 and y.startswith(x)) or (len(y) == 1 and x.startswith(y))
+
+
+def managers(mgr_dir, people, masters, run):
+    """Read per-house factsheet extractions ({house, amc, source, schemes:[{scheme, managers:[{name, since, role}]}]}),
+    match schemes to AMFI codes, write gold/in/mf/managers/, and attach schemes to the people in the register."""
+    out, houses, by_scheme, roster = {}, [], {}, collections.defaultdict(lambda: {"schemes": []})
+    amc_by_house = {a["house"]: a for a in masters["amcs"] if a["house"]}
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
+    for path in sorted(glob.glob(os.path.join(mgr_dir, "*.json"))):
+        if os.path.basename(path).startswith("_"):
+            continue
+        doc = json.load(open(path))
+        house, amc = doc.get("house"), amc_by_house.get(doc.get("house"))
+        if not amc or not isinstance(doc.get("schemes"), list):
+            continue
+        src = doc.get("source") or {}
+        out[f"bronze/in/mf/managers/{src.get('month') or run[:7]}/{house}.json"] = doc
+        rows, matched = [], 0
+        for sc in doc["schemes"]:
+            mgrs = [m for m in sc.get("managers") or [] if isinstance(m, dict) and m.get("name")]
+            if not sc.get("scheme") or not mgrs:
+                continue
+            hit, how = match_scheme(sc["scheme"], amc, masters)
+            if not hit:                       # "X Fund (Erstwhile known as Y Fund)" -> "X Fund"
+                bare = re.sub(r"\s*\([^)]*\)", "", sc["scheme"]).strip()
+                if bare and bare != sc["scheme"]:
+                    hit, how = match_scheme(bare, amc, masters)
+            row = {"scheme": hit["name"] if hit else sc["scheme"], "as_printed": sc["scheme"],
+                   "category": hit["category"] if hit else None, "codes": hit["codes"] if hit else {},
+                   "match": how, "managers": mgrs}
+            rows.append(row); matched += bool(hit)
+            for plan, code in row["codes"].items():
+                by_scheme[str(code)] = {"scheme": row["scheme"], "plan": plan, "house": house, "amc_id": amc["id"],
+                                        "managers": mgrs, "as_on": src.get("as_on")}
+            for m in mgrs:
+                r = roster[(house, norm(TITLES.sub("", m["name"])))]
+                r.update(name=TITLES.sub("", m["name"]).strip(), house=house, amc_id=amc["id"])
+                r["schemes"].append({"scheme": row["scheme"], "codes": row["codes"], "category": row["category"],
+                                     "since": m.get("since"), "role": m.get("role"), "match": how})
+        houses.append({"house": house, "amc": amc["name"], "amc_id": amc["id"], "source": src,
+                       "schemes": len(rows), "matched_to_amfi": matched,
+                       "unmatched": [r["as_printed"] for r in rows if not r["codes"]],
+                       "managers": len({k for k in roster if k[0] == house}),
+                       "spot_check": doc.get("spot_check"), "notes": doc.get("notes"),
+                       "blocked_hosts": doc.get("blocked_hosts") or []})
+        out[f"gold/in/mf/managers/by_house/{house}.json"] = {"generated": now, **houses[-1], "rows": rows}
+    if not houses:
+        return {}
+    # attach to people already in the register: same house, same person
+    for r in roster.values():
+        cands = [p for p in people.values() if p["lake_links"]["amc_id"] == r["amc_id"] and
+                 any(same_person(n, r["name"]) for n in [p["name"]] + [a for a in p["aliases"] if isinstance(a, str)])]
+        r["slug"] = cands[0]["slug"] if len(cands) == 1 else None
+        if len(cands) != 1:
+            continue
+        p = cands[0]
+        src = next(h["source"] for h in houses if h["house"] == r["house"])
+        p["lake_links"]["schemes"] = [{"name": x["scheme"], "category": x["category"], "codes": x["codes"],
+                                       "as_written": x["scheme"], "match": x["match"], "since": x["since"],
+                                       "role": x["role"]} for x in r["schemes"]]
+        p["lake_links"]["unmatched"] = []
+        p["lake_links"]["schemes_source"] = {"kind": "amc_factsheet", "month": src.get("month"),
+                                             "as_on": src.get("as_on"), "url": src.get("url")}
+        p["funds_managed_current"] = [{"name": x["scheme"], "vehicle": "mutual_fund", "since": x["since"],
+                                       "aum_cr": None, "aum_as_on": None, "co_managers": [], "role": x["role"]}
+                                      for x in r["schemes"]] + \
+            [f for f in p["funds_managed_current"] if isinstance(f, dict) and f.get("vehicle") not in (None, "mutual_fund")]
+        if p["portfolio_tracking"].get("method") in (None, "none"):
+            p["portfolio_tracking"]["method"] = "mf_monthly_disclosure"
+    done = {h["house"] for h in houses}
+    for p in people.values():       # in the register at a covered house, but not named in its factsheet
+        L = p["lake_links"]
+        if L["house"] in done and not L.get("schemes_source"):
+            L["not_in_factsheet"] = True
+            L["schemes"], L["unmatched"] = [], []
+    people_rows = sorted(({**r, "scheme_count": len(r["schemes"])} for r in roster.values()),
+                         key=lambda r: (r["house"], -len(r["schemes"]), r["name"]))
+    out["gold/in/mf/managers/by_scheme.json"] = {"generated": now, "note": "AMFI scheme code -> fund managers named in "
+                                                 "the AMC's own monthly factsheet.", "schemes": by_scheme}
+    out["gold/in/mf/managers/roster.json"] = {"generated": now, "note": "Every manager named in a covered factsheet. "
+                                              "slug links to gold/in/people/profiles/<slug>.json when the person is in "
+                                              "the register.", "managers": people_rows}
+    out["gold/in/mf/managers/index.json"] = {
+        "generated": now, "summary": {"houses": len(houses), "schemes": sum(h["schemes"] for h in houses),
+                                      "matched_to_amfi": sum(h["matched_to_amfi"] for h in houses),
+                                      "scheme_codes": len(by_scheme), "managers": len(roster),
+                                      "managers_in_register": sum(1 for r in roster.values() if r["slug"])},
+        "houses": houses}
+    return out
+
+
 def build(raw_dir, verify_dir, run, masters):
     people, bronze = {}, {}
     for path in sorted(glob.glob(os.path.join(raw_dir, "*.json"))):
@@ -372,7 +481,7 @@ CHARTS = "https://fowdeltalake.s3.ap-south-1.amazonaws.com/gold/charts/"
 LEARN_KEY = "learn/courses/veterans/"
 
 
-def wiki(people, docs):
+def wiki(people, docs, roster=(), houses=()):
     """The wiki is one page plus people.json. It is written twice: a plain copy next to the data, and a copy
     inside the learn site that carries the site's top menu (same pattern as learn/courses/bonds/index.html)."""
     path = os.path.join(docs, "wiki", "index.html")
@@ -391,14 +500,18 @@ def wiki(people, docs):
         nav='<nav class="topnav" id="topnav"></nav>\n', body=body,
         post=f'<script src="{CHARTS}theme.js"></script>\n<script src="{CHARTS}menu.js"></script>\n<script>renderMenu();</script>\n')
     # under the site menu the wiki's own bar sticks below nothing: the menu scrolls away with the page
+    ros = json.dumps({"houses": [{k: h[k] for k in ("house", "amc", "amc_id", "source", "schemes", "matched_to_amfi")}
+                                 for h in houses], "managers": list(roster)}, ensure_ascii=False, separators=(",", ":"))
     return {"gold/in/people/wiki/index.html": plain, "gold/in/people/wiki/people.json": data,
-            LEARN_KEY + "index.html": learn, LEARN_KEY + "people.json": data}
+            "gold/in/people/wiki/roster.json": ros,
+            LEARN_KEY + "index.html": learn, LEARN_KEY + "people.json": data, LEARN_KEY + "roster.json": ros}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", required=True)
     ap.add_argument("--verify")
+    ap.add_argument("--managers", help="directory of per-house factsheet extractions")
     ap.add_argument("--out", required=True)
     ap.add_argument("--run", default=datetime.date.today().isoformat())
     ap.add_argument("--docs", default=os.path.dirname(os.path.abspath(__file__)))
@@ -407,12 +520,14 @@ def main():
     client = s3()
     masters = load_masters(client)
     people, bronze, verified = build(a.raw, a.verify, a.run, masters)
-    objects = {**bronze, **views(people, masters, a.run, verified)}
+    mgr = managers(a.managers, people, masters, a.run) if a.managers and os.path.isdir(a.managers) else {}
+    objects = {**bronze, **mgr, **views(people, masters, a.run, verified)}
     for name in ("README.md", "schema.md"):
         path = os.path.join(a.docs, name)
         if os.path.exists(path):
             objects[f"gold/in/people/{name}"] = open(path).read()
-    objects.update(wiki(people, a.docs))
+    objects.update(wiki(people, a.docs, (mgr.get("gold/in/mf/managers/roster.json") or {}).get("managers") or [],
+                        (mgr.get("gold/in/mf/managers/index.json") or {}).get("houses") or []))
     for key, body in objects.items():
         path = os.path.join(a.out, key)
         os.makedirs(os.path.dirname(path), exist_ok=True)
