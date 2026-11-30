@@ -371,6 +371,86 @@ def managers(mgr_dir, people, masters, run):
     return out
 
 
+NOT_EQUITY_ROLE = re.compile(r"(?i)overseas|foreign|debt|fixed income|commodit|etcd|gold|silver")
+
+
+def portfolios(client, mgr, cache_dir):
+    """Combined equity book per manager: sum the lake's latest holdings over every scheme they are named on.
+    A co-managed scheme counts in full for each of its managers, so books overlap and do not add up to the house."""
+    from concurrent.futures import ThreadPoolExecutor
+    roster = (mgr.get("gold/in/mf/managers/roster.json") or {}).get("managers") or []
+    if not roster:
+        return {}
+    have, token = set(), None
+    while True:
+        kw = dict(Bucket=BUCKET, Prefix="gold/in/mf/holdings/latest/", MaxKeys=1000)
+        if token:
+            kw["ContinuationToken"] = token
+        r = client.list_objects_v2(**kw)
+        have |= {o["Key"].rsplit("/", 1)[1][:-5] for o in r.get("Contents", [])}
+        token = r.get("NextContinuationToken")
+        if not token:
+            break
+    need = {}
+    for m in roster:
+        for sc in m["schemes"]:
+            code = next((str(c) for c in sc["codes"].values() if str(c) in have), None)
+            sc["holdings_code"] = code
+            if code:
+                need[code] = None
+    os.makedirs(cache_dir, exist_ok=True)
+
+    def get(code):
+        path = os.path.join(cache_dir, code + ".json")
+        if not os.path.exists(path):
+            body = client.get_object(Bucket=BUCKET, Key=f"gold/in/mf/holdings/latest/{code}.json")["Body"].read()
+            open(path, "wb").write(body)
+        return code, json.load(open(path))
+    with ThreadPoolExecutor(12) as pool:
+        need = dict(pool.map(get, list(need)))
+    out, now = {}, datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
+    for m in roster:
+        book, total, used, months = {}, 0.0, [], set()
+        for sc in m["schemes"]:
+            doc = need.get(sc.get("holdings_code"))
+            if not doc or NOT_EQUITY_ROLE.search(sc.get("role") or ""):
+                continue                    # named only for the overseas / debt / commodity part of the scheme
+            eq = [h for h in doc.get("holdings", []) if str(h.get("isin") or "").startswith("INE") and h.get("mv")
+                  and h.get("industry")]                      # listed shares; debt rows carry no industry
+            if not eq:
+                continue
+            mv = sum(h["mv"] for h in eq)
+            used.append({"scheme": sc["scheme"], "code": int(sc["holdings_code"]), "equity_cr": round(mv / 1e7, 1),
+                         "as_on": doc.get("as_on")})
+            months.add(doc.get("as_on")); total += mv
+            for h in eq:
+                b = book.setdefault(h["isin"], {"isin": h["isin"], "name": h["name"], "industry": h["industry"],
+                                                "mv": 0.0, "schemes": 0})
+                b["mv"] += h["mv"]; b["schemes"] += 1
+        if not used or total <= 0:
+            continue
+        rows = sorted(book.values(), key=lambda b: -b["mv"])
+        ind = collections.Counter()
+        for b in rows:
+            ind[b["industry"]] += b["mv"]
+        key = m.get("slug") or slugify(m["house"] + "-" + m["name"])
+        m["portfolio"] = {"key": key, "equity_cr": round(total / 1e7, 1), "stocks": len(rows), "schemes": len(used),
+                          "as_on": max(x for x in months if x),
+                          "top": [{"name": b["name"], "isin": b["isin"], "pct": round(100 * b["mv"] / total, 2),
+                                   "value_cr": round(b["mv"] / 1e7, 1), "schemes": b["schemes"]} for b in rows[:12]],
+                          "industries": [{"industry": k, "pct": round(100 * v / total, 1)} for k, v in ind.most_common(6)]}
+        out[f"gold/in/mf/managers/portfolio/{key}.json"] = {
+            "generated": now, "manager": m["name"], "house": m["house"], "slug": m.get("slug"),
+            "note": "Listed-equity holdings summed over every scheme this person is named on in the factsheet. "
+                    "Co-managed schemes are counted in full, so this is the book they are associated with, not sole control.",
+            "equity_cr": round(total / 1e7, 1), "as_on": m["portfolio"]["as_on"], "schemes": used,
+            "holdings": [{"name": b["name"], "isin": b["isin"], "industry": b["industry"],
+                          "pct": round(100 * b["mv"] / total, 2), "value_cr": round(b["mv"] / 1e7, 1),
+                          "schemes": b["schemes"]} for b in rows]}
+    mgr["gold/in/mf/managers/roster.json"]["managers"] = roster
+    return out
+
+
 def build(raw_dir, verify_dir, run, masters):
     people, bronze = {}, {}
     for path in sorted(glob.glob(os.path.join(raw_dir, "*.json"))):
@@ -523,6 +603,15 @@ def main():
     masters = load_masters(client)
     people, bronze, verified = build(a.raw, a.verify, a.run, masters)
     mgr = managers(a.managers, people, masters, a.run) if a.managers and os.path.isdir(a.managers) else {}
+    if a.verify and os.path.isdir(a.verify):         # keep the check files in the lake so a rebuild needs only the lake
+        for path in sorted(glob.glob(os.path.join(a.verify, "*.json"))):
+            bronze[f"bronze/in/people/checks/{os.path.basename(path)}"] = json.load(open(path))
+    if mgr:
+        mgr.update(portfolios(client, mgr, os.path.join(a.out, "_cache", "holdings")))
+        book = {m["slug"]: m["portfolio"] for m in mgr["gold/in/mf/managers/roster.json"]["managers"]
+                if m.get("slug") and m.get("portfolio")}
+        for slug, pf in book.items():
+            people[slug]["lake_links"]["portfolio"] = pf
     objects = {**bronze, **mgr, **views(people, masters, a.run, verified)}
     for name in ("README.md", "schema.md"):
         path = os.path.join(a.docs, name)

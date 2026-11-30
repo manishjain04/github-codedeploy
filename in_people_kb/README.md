@@ -38,6 +38,13 @@ still had no independent re-check. So:
 | `gold/in/people/moves.json` | Every career stint, newest first. |
 | `gold/in/people/wiki/` | The wiki: `index.html` plus `people.json` (all profiles, one per line). |
 | `learn/courses/veterans/` | The same wiki inside the learn site, with the site menu. Listed under Learn > Reference. |
+| `gold/in/mf/managers/index.json` | Coverage of the manager-to-scheme map: per fund house, the factsheet used, schemes read, share matched to AMFI codes. |
+| `gold/in/mf/managers/by_scheme.json` | AMFI scheme code → managers named in the fund house's own factsheet. |
+| `gold/in/mf/managers/by_house/<house>.json` | Every scheme of a house with its managers and start dates. |
+| `gold/in/mf/managers/roster.json` | Every manager named in a factsheet, their schemes, and a summary of their combined equity book. |
+| `gold/in/mf/managers/portfolio/<key>.json` | One manager's combined listed-equity holdings, summed over the schemes they are named on. Co-managed schemes count in full. |
+| `bronze/in/mf/managers/<month>/<house>.json` | Factsheet extractions as produced. |
+| `bronze/in/people/checks/` | The check files, so a rebuild needs only the lake. |
 | `gold/in/people/review.json` | The review queue: open issues, unverified claims, fund names that did not match AMFI. |
 
 ## Links into the rest of the lake
@@ -64,3 +71,8 @@ under `checks`). The wiki page source is `in_people_kb/wiki/index.html`.
 
 The Learn menu entry was added by hand to the built `gold/charts/menu.js`. Add it to
 `web/menu.d/90-learn.js` in FOWCode, or the next `build_menu.py` run will drop it.
+
+## Monthly refresh
+
+`MONTHLY.md` is the runbook. `fetch_inputs.py DIR` pulls every input back from the lake; the per-house
+factsheet extractors are in `managers/`.

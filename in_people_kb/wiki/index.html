@@ -85,7 +85,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
 .houses a { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); color: inherit }
 .empty { color: var(--muted); padding: 30px 0 }
 .bars { display: grid; gap: 7px; margin-top: 14px }
-.bar-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 44px; gap: 12px; align-items: center; color: inherit }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 64px; gap: 12px; align-items: center; color: inherit }
 .bar-row:hover { text-decoration: none } .bar-row:hover .bar-fill { opacity: .8 }
 .bar-row .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .bar-row .who small { color: var(--muted) }
 .bar-track { background: var(--sunk); border-radius: 3px; height: 14px; overflow: hidden } .bar-fill { background: var(--accent); height: 100%; border-radius: 3px; min-width: 2px }
@@ -210,6 +210,11 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
         (x.when ? " (" + esc(x.when) + ")" : "") + (x.detail ? ". " + esc(x.detail) : "") + "</li>"; }).join("") + "</ul></section>");
     h.push(para("Track record", p.track_record)); h.push(para("Legacy", p.legacy));
 
+    var pf = L.portfolio;
+    if (pf && arr(pf.top).length) h.push('<section><h2>Combined equity portfolio</h2><p class="lede" style="margin:0 0 10px">' + esc(cr(pf.equity_cr)) + " in listed shares across " + pf.schemes + " scheme" + (pf.schemes === 1 ? "" : "s") + " and " + pf.stocks + " stocks, as on " + esc(pf.as_on) +
+      '. Summed from each scheme\'s monthly disclosure. Schemes run with co-managers are counted in full, so this shows the book they are associated with, not sole control.</p><div class="scroll"><table><thead><tr><th>Stock</th><th class="num">Share of book</th><th class="num">Value</th><th class="num">In schemes</th></tr></thead><tbody>' +
+      pf.top.map(function (x) { return "<tr><td>" + esc(x.name) + '</td><td class="num">' + x.pct.toFixed(2) + '%</td><td class="num">' + esc(cr(x.value_cr)) + '</td><td class="num">' + x.schemes + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+      (arr(pf.industries).length ? '<p class="label" style="margin-top:12px">Largest industries</p><div class="bars">' + pf.industries.map(function (i) { return '<div class="bar-row"><span class="who">' + esc(i.industry) + '</span><span class="bar-track"><span class="bar-fill" style="display:block;width:' + Math.min(100, i.pct / pf.industries[0].pct * 100).toFixed(1) + '%"></span></span><span class="num" style="text-align:right">' + i.pct + "%</span></div>"; }).join("") + "</div>" : "") + "</section>");
     var hold = arr(T.top_holdings);
     if (hold.length) h.push('<section><h2>Disclosed holdings</h2><p class="lede" style="margin-bottom:10px">Stakes above 1% as filed with the exchanges, compiled by Trendlyne. Smaller positions are not public.</p><div class="scroll"><table><thead><tr><th>Stock</th><th>Held as</th><th>Quarter</th><th class="num">Stake</th><th class="num">Value</th></tr></thead><tbody>' +
       hold.map(function (x) { return "<tr><td>" + esc(x.stock) + "</td><td>" + esc(x.held_as || "") + "</td><td>" + esc(x.quarter || "") + '</td><td class="num">' + (typeof x.pct === "number" ? x.pct + "%" : "") + '</td><td class="num">' + esc(cr(x.value_cr)) + "</td></tr>"; }).join("") + "</tbody></table></div></section>");
@@ -270,18 +275,21 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
     if (!hs.length) { app.innerHTML = '<h1>Manager map</h1><p class="empty">No fund house factsheets have been read yet.</p>'; return; }
     var schemes = hs.reduce(function (a, h) { return a + h.schemes; }, 0), matched = hs.reduce(function (a, h) { return a + h.matched_to_amfi; }, 0);
     var inReg = ms.filter(function (m) { return m.slug && bySlug[m.slug]; }).length;
-    var pick = state.mapHouse || "", list = ms.filter(function (m) { return !pick || m.house === pick; }).slice().sort(function (a, b) { return b.schemes.length - a.schemes.length || a.name.localeCompare(b.name); });
-    var top = list.slice(0, pick ? 200 : 40), max = top.length ? top[0].schemes.length : 1;
+    var pick = state.mapHouse || "", by = state.mapBy || "equity";
+    function val(m) { return by === "equity" ? ((m.portfolio || {}).equity_cr || 0) : m.schemes.length; }
+    var list = ms.filter(function (m) { return (!pick || m.house === pick) && val(m) > 0; }).slice().sort(function (a, b) { return val(b) - val(a) || a.name.localeCompare(b.name); });
+    var top = list.slice(0, pick ? 200 : 40), max = top.length ? val(top[0]) : 1;
     app.innerHTML = '<h1>Who runs what</h1><p class="lede">Every scheme and its named managers, read from each fund house\'s own monthly factsheet and matched to AMFI scheme codes. A scheme with several managers counts once for each of them.</p>' +
       '<div class="stats"><div class="stat"><b class="num">' + hs.length + '</b>fund houses read</div><div class="stat"><b class="num">' + schemes + '</b>schemes</div><div class="stat"><b class="num">' + (schemes ? Math.round(100 * matched / schemes) : 0) + '%</b>matched to AMFI codes</div><div class="stat"><b class="num">' + ms.length + '</b>managers named</div><div class="stat"><b class="num">' + inReg + "</b>have an entry here</div></div>" +
       '<h2>Coverage by fund house</h2><div class="scroll"><table><thead><tr><th>Fund house</th><th>Source</th><th>Data as on</th><th class="num">Schemes</th><th class="num">Matched</th><th class="num">Managers</th></tr></thead><tbody>' +
       hs.map(function (h) { var n = ms.filter(function (m) { return m.house === h.house; }).length, src = h.source || {};
         return '<tr><td><a href="#h-' + esc(h.amc_id) + '">' + esc(h.amc) + "</a></td><td>" + (src.kind === "factsheet" ? "Factsheet" : "Website (factsheet not reachable)") + '</td><td class="num" style="text-align:left">' + esc(src.as_on || "") + '</td><td class="num">' + h.schemes + '</td><td class="num">' + h.matched_to_amfi + '</td><td class="num">' + n + "</td></tr>"; }).join("") + "</tbody></table></div>" +
-      '<h2 style="margin-top:30px">Managers by number of schemes</h2><div class="filters" style="margin-top:0"><label class="label" for="f-maphouse">Fund house</label><select id="f-maphouse"><option value="">All (top 40)</option>' +
-      hs.map(function (h) { return '<option value="' + esc(h.house) + '"' + (pick === h.house ? " selected" : "") + ">" + esc(h.amc) + "</option>"; }).join("") + "</select></div>" +
-      '<p class="count">Highlighted bars link to a full entry. Index and ETF managers top the list because one person often runs a house\'s whole passive range.</p><div class="bars">' +
+      '<h2 style="margin-top:30px">Managers ranked</h2><div class="filters" style="margin-top:0"><label class="label" for="f-maphouse">Fund house</label><select id="f-maphouse"><option value="">All (top 40)</option>' +
+      hs.map(function (h) { return '<option value="' + esc(h.house) + '"' + (pick === h.house ? " selected" : "") + ">" + esc(h.amc) + "</option>"; }).join("") + "</select>" +
+      '<label class="label" for="f-mapby">Rank by</label><select id="f-mapby"><option value="equity"' + (by === "equity" ? " selected" : "") + '>Equity value they are named on</option><option value="schemes"' + (by === "schemes" ? " selected" : "") + ">Number of schemes</option></select></div>" +
+      '<p class="count">Highlighted bars link to a full entry. ' + (by === "equity" ? "Value is listed shares summed over every scheme the person is named on; co-managed schemes count in full for each manager, so figures overlap." : "Index and ETF managers top this list because one person often runs a house\'s whole passive range.") + '</p><div class="bars">' +
       top.map(function (m) { var hit = m.slug && bySlug[m.slug], tag = hit ? "a" : "div";
-        return "<" + tag + ' class="bar-row' + (hit ? "" : " plain") + '"' + (hit ? ' href="#' + esc(m.slug) + '"' : "") + '><span class="who">' + esc(m.name) + (pick ? "" : " <small>" + esc(m.house) + "</small>") + '</span><span class="bar-track"><span class="bar-fill" style="display:block;width:' + (100 * m.schemes.length / max).toFixed(1) + '%"></span></span><span class="num" style="text-align:right">' + m.schemes.length + "</span></" + tag + ">"; }).join("") + "</div>";
+        return "<" + tag + ' class="bar-row' + (hit ? "" : " plain") + '"' + (hit ? ' href="#' + esc(m.slug) + '"' : "") + '><span class="who">' + esc(m.name) + (pick ? "" : " <small>" + esc(m.house) + "</small>") + '</span><span class="bar-track"><span class="bar-fill" style="display:block;width:' + (100 * val(m) / max).toFixed(1) + '%"></span></span><span class="num" style="text-align:right;white-space:nowrap">' + (by === "equity" ? Math.round(val(m) / 1000).toLocaleString("en-IN") + "k cr" : m.schemes.length) + "</span></" + tag + ">"; }).join("") + "</div>";
   }
 
   function review() {
@@ -305,6 +313,7 @@ th, td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical
   app.addEventListener("click", function (e) { var b = e.target.closest("[data-seg]"); if (b) { state.seg = b.getAttribute("data-seg"); home(); } });
   app.addEventListener("change", function (e) {
     if (e.target.id === "f-maphouse") { state.mapHouse = e.target.value; mapView(); return; }
+    if (e.target.id === "f-mapby") { state.mapBy = e.target.value; mapView(); return; }
     if (e.target.id === "f-status") state.status = e.target.value; else if (e.target.id === "f-conf") state.conf = e.target.value; else if (e.target.id === "f-sort") state.sort = e.target.value; else return;
     home();
   });
