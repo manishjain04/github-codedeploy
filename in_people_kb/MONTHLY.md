@@ -19,9 +19,13 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    old-bridge, ppfas, quant, quantum, samco, sbi, sundaram, tata, taurus, trust, unifi, uti, wealth-co.
    From the fund house website, because the factsheet file host is not allowed or there is none: angel-one, bajaj,
    canara-robeco, groww, jio-blackrock, shriram, whiteoak, zerodha (site moved to www.zerodhacasefunds.com).
-   Not readable from the cloud: hdfc, edelweiss (Akamai refuses), kotak (bot challenge), navi (Cloudflare challenge),
-   union (site refuses), jm, mahindra-manulife, boi (data on API or file hosts that are not allowed), 360-one
-   (factsheet on a blocked host; its page also asks for a residency declaration - do not click it).
+   Not readable from the cloud, done from factsheet PDFs the owner downloads and supplies (49 houses with these): hdfc,
+   edelweiss (Akamai refuses), navi (Cloudflare challenge; two PDFs, active and passive), union (site refuses), jm,
+   mahindra-manulife, boi (data on API or file hosts that are not allowed), 360-one (factsheet on a blocked host; its
+   page also asks for a residency declaration - do not click it). Each has `extract_<house>.py <pdf>`; run with
+   `python3 -I`. If the month's PDF has not been supplied, keep last month's file and list the house in the report
+   with its factsheet page so the owner can download it.
+   Still not done: kotak (bot challenge on every request, including the direct PDF link; no PDF supplied yet).
    Never get around a challenge, captcha or declaration; record it and keep last month's file.
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
 3b. New managers. The rebuild makes a `factsheet_only` entry for anyone a factsheet names who has no biography.
