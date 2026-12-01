@@ -14,8 +14,10 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    change every month, and layouts sometimes do, so find the new file, run the script, then spot-check 8 schemes
    against the raw text before accepting it. Write `WORK/managers/<house>.json`. If a house's new factsheet is not
    out or cannot be read, keep last month's file untouched and say so in the report.
-   Houses done so far: absl, axis, dsp, icici-pru, mirae, nippon, sbi, tata, uti (website data: the factsheet PDFs sit
-   on d3ce1o48hc5oli.cloudfront.net, which the network blocks). Not readable from the cloud: hdfc (site refuses), kotak (captcha).
+   Houses done so far (17): absl, axis, baroda-bnp, dsp, franklin, icici-pru, invesco, lic, mirae, motilal, nippon,
+   ppfas, quant, sbi, sundaram, tata, uti (factsheet PDFs on d3ce1o48hc5oli.cloudfront.net; three schemes with no
+   factsheet page are carried from www.utimf.com). Not readable from the cloud: hdfc (site refuses), kotak (captcha).
+   A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
 4. Rebuild and upload:
    `python3 in_people_kb/build.py --raw WORK/raw --verify WORK/verify --managers WORK/managers --out WORK/out --upload`
    This rewrites `gold/in/people/`, `gold/in/mf/managers/`, and the wiki under `learn/courses/veterans/`.

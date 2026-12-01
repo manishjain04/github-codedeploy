@@ -47,7 +47,10 @@ def norm(t):
 
 def scheme_key(name):
     """Normalise a scheme name for matching: drop plan/option words and filler."""
-    t = norm(name)
+    # "(Formerly Known as ...)", "(erstwhile ...)", "(FOF)", "(ULIS)": AMFI and the fund houses each add these freely
+    # A segregated portfolio "(Segregated - 06032020)" is a different scheme from its parent and keeps its label.
+    t = norm(re.sub(r"(?i)\((?![^)]*segregated\s*-?\s*\d)[^)]*\)", " ", name or ""))
+    t = re.sub(r"\bexchange traded funds?\b", "etf", t)
     t = re.sub(r"\b(direct|regular|plan|growth|option|idcw|dividend|the|scheme|an open ended.*)\b", " ", t)
     t = re.sub(r"\bprudential\b", "pru", t)
     t = re.sub(r"\b(mutual fund|mf)\b", " ", t)
@@ -80,6 +83,14 @@ def load_masters(client):
         e = by_amc[r[cols["amc"]]].setdefault(scheme_key(r[cols["name"]]),
                                               {"name": r[cols["name"]], "category": r[cols["category"]], "codes": {}})
         e["codes"].setdefault(r[cols["plan"]] or "none", r[cols["code"]])
+    for r in live:          # a fund that has ONLY payout options (some ETFs, some dividend yield funds) still has codes
+        if r[cols["opt"]] in ("growth", "other"):
+            continue
+        t = by_amc[r[cols["amc"]]]
+        k = scheme_key(r[cols["name"]])
+        if k not in t or t[k].get("payout_only"):
+            e = t.setdefault(k, {"name": r[cols["name"]], "category": r[cols["category"]], "codes": {}, "payout_only": True})
+            e["codes"].setdefault(r[cols["plan"]] or "none", r[cols["code"]])
     every = collections.defaultdict(lambda: collections.defaultdict(list))   # amc -> scheme_key -> every live code
     for r in live:
         every[r[cols["amc"]]][scheme_key(r[cols["name"]])].append(r[cols["code"]])
