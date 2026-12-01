@@ -490,6 +490,19 @@ def month_changes(m, latest, before, equity):
     twice = {nm(r) for r in rows["new"]} & {nm(r) for r in rows["exited"]}
     rows["new"] = [r for r in rows["new"] if nm(r) not in twice]
     rows["exited"] = [r for r in rows["exited"] if nm(r) not in twice]
+    for k in rows:              # one line per company: two share classes or codes of one name are one decision
+        merged = {}
+        for r in rows[k]:
+            e = merged.get(nm(r))
+            if not e:
+                merged[nm(r)] = dict(r)
+            else:
+                for f in ("shares_before", "shares_now"):
+                    e[f] += r[f]
+                e["value_cr"] = round(e["value_cr"] + r["value_cr"], 1)
+                e["pct_change"] = None if not e["shares_before"] or not e["shares_now"] else \
+                    round(100 * (e["shares_now"] / e["shares_before"] - 1), 1)
+        rows[k] = list(merged.values())
     for k in rows:
         rows[k].sort(key=lambda r: -r["value_cr"])
     done = sum(1 for sc, a, b in used if (a["month"], b["month"]) == months)
