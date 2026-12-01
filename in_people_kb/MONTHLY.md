@@ -14,9 +14,15 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    change every month, and layouts sometimes do, so find the new file, run the script, then spot-check 8 schemes
    against the raw text before accepting it. Write `WORK/managers/<house>.json`. If a house's new factsheet is not
    out or cannot be read, keep last month's file untouched and say so in the report.
-   Houses done so far (19): absl, axis, bandhan (PDF on storage.googleapis.com), baroda-bnp, canara-robeco (website; it publishes no scheme factsheet), dsp, franklin, icici-pru, invesco, lic, mirae, motilal, nippon,
-   ppfas, quant, sbi, sundaram, tata, uti (factsheet PDFs on d3ce1o48hc5oli.cloudfront.net; three schemes with no
-   factsheet page are carried from www.utimf.com). Not readable from the cloud: hdfc (site refuses), kotak (captcha).
+   Houses done so far (41). From factsheets: absl, ask, axis, bandhan (PDF on storage.googleapis.com), baroda-bnp,
+   capitalmind, choice, dsp, franklin, helios, hsbc, icici-pru, invesco, iti, lic, mirae, monarch, motilal, nippon, nj,
+   old-bridge, ppfas, quant, quantum, samco, sbi, sundaram, tata, taurus, trust, unifi, uti, wealth-co.
+   From the fund house website, because the factsheet file host is not allowed or there is none: angel-one, bajaj,
+   canara-robeco, groww, jio-blackrock, shriram, whiteoak, zerodha (site moved to www.zerodhacasefunds.com).
+   Not readable from the cloud: hdfc, edelweiss (Akamai refuses), kotak (bot challenge), navi (Cloudflare challenge),
+   union (site refuses), jm, mahindra-manulife, boi (data on API or file hosts that are not allowed), 360-one
+   (factsheet on a blocked host; its page also asks for a residency declaration - do not click it).
+   Never get around a challenge, captcha or declaration; record it and keep last month's file.
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
 3b. New managers. The rebuild makes a `factsheet_only` entry for anyone a factsheet names who has no biography.
    For those, write short bios following `in_people_kb/managers/BIOS_BRIEF.md` (worklist = the `factsheet_only`
