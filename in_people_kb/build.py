@@ -313,7 +313,10 @@ def managers(mgr_dir, people, masters, run):
             continue
         doc = json.load(open(path))
         house, amc = doc.get("house"), amc_by_house.get(doc.get("house"))
-        if not amc or not isinstance(doc.get("schemes"), list):
+        if not amc:                 # a fund house the holdings pipeline does not read: find it by its AMFI name
+            amc = next((dict(a, house=house) for a in masters["amcs"] if not a["house"] and
+                        norm(a["name"]) == norm(doc.get("amc") or "")), None)
+        if not amc or not house or not isinstance(doc.get("schemes"), list):
             continue
         src = doc.get("source") or {}
         out[f"bronze/in/mf/managers/{src.get('month') or run[:7]}/{house}.json"] = doc
@@ -424,6 +427,79 @@ def managers(mgr_dir, people, masters, run):
 NOT_EQUITY_ROLE = re.compile(r"(?i)overseas|foreign|debt|fixed income|commodit|etcd|gold|silver")
 
 
+PASSIVE = re.compile(r"(?i)\b(index|etf|exchange traded|nifty|sensex|bse|arbitrage|fund of funds?|fof)\b")
+
+
+def month_changes(m, latest, before, equity):
+    """What a manager's funds bought and sold between two month-end statements, in SHARES, so a price move is not
+    read as a trade. Only funds where a decision was made and the same person was there for both statements:
+      - active funds only: an index fund, ETF, fund of funds or arbitrage book trades because of flows or hedges
+      - the manager's start date on the fund is known and is not after the earlier month
+      - not a fund where they are named for the overseas, debt or commodity part
+    A share count that moved by a whole multiple while the value barely moved is a split or bonus, and is skipped.
+    Co-managed funds count in full, as everywhere else. Returns None when nothing can be compared."""
+    cur, prev, used, left, pair = {}, {}, [], collections.Counter(), collections.Counter()
+    for sc in m["schemes"]:
+        a, b = latest.get(sc.get("holdings_code")), before.get(sc.get("holdings_code"))
+        if not a or NOT_EQUITY_ROLE.search(sc.get("role") or "") or not equity(a):
+            continue
+        if PASSIVE.search(sc["scheme"]) or PASSIVE.search(sc.get("category") or ""):
+            left["index, ETF, fund of funds or arbitrage"] += 1; continue
+        if not b:
+            left["no statement for the month before"] += 1; continue
+        if not sc.get("since"):
+            left["start date on the fund not known"] += 1; continue
+        if sc["since"][:7] > b["month"]:
+            left["joined the fund after the earlier month"] += 1; continue
+        pair[(a["month"], b["month"])] += 1
+        used.append((sc, a, b))
+    if not used:                # nothing to compare: say why, so the page can, instead of showing nothing
+        return {"month": None, "previous_month": None, "schemes": 0, "left_out": dict(left), "bought_cr": 0, "sold_cr": 0,
+                "new": [], "exited": [], "added": [], "reduced": []} if left else None
+    months = pair.most_common(1)[0][0]
+    names = {}
+    for sc, a, b in used:
+        if (a["month"], b["month"]) != months:
+            left["statement for a different month"] += 1; continue
+        for book, doc in ((cur, a), (prev, b)):
+            for h in equity(doc):
+                e = book.setdefault(h["isin"], [0.0, 0.0])
+                e[0] += h.get("qty") or 0; e[1] += h["mv"]
+                names[h["isin"]] = (re.sub(r"[\s*#@$^]+$", "", h["name"]), h["industry"])   # drop footnote marks
+    rows = {"new": [], "exited": [], "added": [], "reduced": []}
+    for isin in set(cur) | set(prev):
+        (q1, v1), (q0, v0) = cur.get(isin, (0.0, 0.0)), prev.get(isin, (0.0, 0.0))
+        if not q1 and not q0:
+            continue
+        if q0 and q1:
+            ratio = q1 / q0
+            whole = any(abs(ratio - k) < 0.02 * k or abs(ratio - 1 / k) < 0.02 / k for k in (2, 3, 4, 5, 10))
+            if whole and v0 and abs(v1 / v0 - 1) < 0.25:
+                continue                                    # a split or bonus, not a trade
+            if abs(ratio - 1) < 0.01:
+                continue                                    # unchanged
+        price = (v1 / q1) if q1 else (v0 / q0)
+        value = (q1 - q0) * price
+        row = {"name": names[isin][0], "isin": isin, "industry": names[isin][1],
+               "shares_before": round(q0), "shares_now": round(q1), "value_cr": round(abs(value) / 1e7, 1),
+               "pct_change": None if not q0 or not q1 else round(100 * (q1 / q0 - 1), 1)}
+        rows["new" if not q0 else "exited" if not q1 else "added" if q1 > q0 else "reduced"].append(row)
+    # A company whose ISIN changed (a merger, a face-value change) leaves under one ISIN and arrives under another.
+    # That is not a sale and a purchase: drop both sides when the names agree.
+    nm = lambda r: norm(re.sub(r"(?i)\b(ltd|limited)\b\.?", "", r["name"]))
+    twice = {nm(r) for r in rows["new"]} & {nm(r) for r in rows["exited"]}
+    rows["new"] = [r for r in rows["new"] if nm(r) not in twice]
+    rows["exited"] = [r for r in rows["exited"] if nm(r) not in twice]
+    for k in rows:
+        rows[k].sort(key=lambda r: -r["value_cr"])
+    done = sum(1 for sc, a, b in used if (a["month"], b["month"]) == months)
+    return {"month": months[0], "previous_month": months[1], "schemes": done, "left_out": dict(left),
+            "bought_cr": round(sum(r["value_cr"] for r in rows["new"] + rows["added"]), 1),
+            "sold_cr": round(sum(r["value_cr"] for r in rows["exited"] + rows["reduced"]), 1),
+            "note": "Shares bought and sold between two month-end statements, valued at the later month's price. "
+                    "Active funds only, and only funds the manager was on for both statements.", **rows}
+
+
 def portfolios(client, mgr, cache_dir):
     """Combined equity book per manager: sum the lake's latest holdings over every scheme they are named on.
     A co-managed scheme counts in full for each of its managers, so books overlap and do not add up to the house."""
@@ -458,6 +534,30 @@ def portfolios(client, mgr, cache_dir):
         return code, json.load(open(path))
     with ThreadPoolExecutor(12) as pool:
         need = dict(pool.map(get, list(need)))
+
+    # The month before each fund's latest statement, for month-on-month changes. Missing is normal (a new fund,
+    # or a fund house read for the first time) and is cached as missing so the next build does not ask again.
+    def prev_month(m):
+        y, mo = int(m[:4]), int(m[5:7])
+        return f"{y - 1}-12" if mo == 1 else f"{y}-{mo - 1:02d}"
+
+    def get_prev(code):
+        doc = need.get(code) or {}
+        if not doc.get("month"):
+            return code, None
+        pm = prev_month(doc["month"])
+        path = os.path.join(cache_dir, f"{code}.{pm}.json")
+        if not os.path.exists(path):
+            try:
+                body = client.get_object(Bucket=BUCKET, Key=f"gold/in/mf/holdings/history/{code}/{pm}.json")["Body"].read()
+            except Exception:
+                body = b"null"
+            open(path, "wb").write(body)
+        return code, json.load(open(path))
+    with ThreadPoolExecutor(12) as pool:
+        before = dict(pool.map(get_prev, list(need)))
+    equity = lambda doc: [h for h in (doc or {}).get("holdings", []) if str(h.get("isin") or "").startswith("INE")
+                          and h.get("mv") and h.get("industry")]
     out, now = {}, datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
     for m in roster:
         book, total, used, months = {}, 0.0, [], set()
@@ -484,11 +584,17 @@ def portfolios(client, mgr, cache_dir):
         for b in rows:
             ind[b["industry"]] += b["mv"]
         key = m.get("slug") or slugify(m["house"] + "-" + m["name"])
+        changes = month_changes(m, need, before, equity)
         m["portfolio"] = {"key": key, "equity_cr": round(total / 1e7, 1), "stocks": len(rows), "schemes": len(used),
                           "as_on": max(x for x in months if x),
                           "top": [{"name": b["name"], "isin": b["isin"], "pct": round(100 * b["mv"] / total, 2),
                                    "value_cr": round(b["mv"] / 1e7, 1), "schemes": b["schemes"]} for b in rows[:12]],
                           "industries": [{"industry": k, "pct": round(100 * v / total, 1)} for k, v in ind.most_common(6)]}
+        if changes:
+            m["portfolio"]["changes"] = {**{k: changes[k] for k in ("month", "previous_month", "schemes", "left_out",
+                                                                     "bought_cr", "sold_cr")},
+                                         **{k: changes[k][:6] for k in ("new", "exited", "added", "reduced")},
+                                         "counts": {k: len(changes[k]) for k in ("new", "exited", "added", "reduced")}}
         out[f"gold/in/mf/managers/portfolio/{key}.json"] = {
             "generated": now, "manager": m["name"], "house": m["house"], "slug": m.get("slug"),
             "note": "Listed-equity holdings summed over every scheme this person is named on in the factsheet. "
@@ -496,7 +602,8 @@ def portfolios(client, mgr, cache_dir):
             "equity_cr": round(total / 1e7, 1), "as_on": m["portfolio"]["as_on"], "schemes": used,
             "holdings": [{"name": b["name"], "isin": b["isin"], "industry": b["industry"],
                           "pct": round(100 * b["mv"] / total, 2), "value_cr": round(b["mv"] / 1e7, 1),
-                          "schemes": b["schemes"]} for b in rows]}
+                          "schemes": b["schemes"]} for b in rows],
+            "changes": changes}
     mgr["gold/in/mf/managers/roster.json"]["managers"] = roster
     return out
 
