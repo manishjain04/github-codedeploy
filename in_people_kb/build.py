@@ -606,8 +606,13 @@ def photos(people, cache_dir, run):
             continue
         raw, meta = os.path.join(cache_dir, slug + ".bin"), os.path.join(cache_dir, slug + ".json")
         if not (os.path.exists(raw) and os.path.exists(meta) and json.load(open(meta)).get("url") == ph["url"]):
-            r = subprocess.run(["curl", "-sL", "--max-time", "40", "-A", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                                "Chrome/120 Safari/537.36", "-o", raw, "-w", "%{http_code}\t%{content_type}", ph["url"]],
+            # Wikimedia asks automated clients to say what they are; a browser string gets a 429 there.
+            agent = ("FOW-research-bot/1.0 (knowledge base build)" if "wikimedia.org" in ph["url"] else
+                     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+            if "wikimedia.org" in ph["url"]:
+                import time
+                time.sleep(3)
+            r = subprocess.run(["curl", "-sL", "--max-time", "40", "-A", agent, "-o", raw, "-w", "%{http_code}\t%{content_type}", ph["url"]],
                                capture_output=True, text=True)
             code, _, ctype = (r.stdout or "000\t").partition("\t")
             json.dump({"url": ph["url"], "code": code, "type": ctype.split(";")[0].strip().lower(), "fetched_on": run},
