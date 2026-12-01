@@ -25,6 +25,11 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    page also asks for a residency declaration - do not click it). Each has `extract_<house>.py <pdf>`; run with
    `python3 -I`. If the month's PDF has not been supplied, keep last month's file and list the house in the report
    with its factsheet page so the owner can download it.
+   Also supplied by the owner as PDFs, for start dates the websites do not give: zerodha, bajaj, whiteoak,
+   jio-blackrock, shriram (`extract_<house>_factsheet.py <pdf>`). Merge rules used: a scheme the website lists but the
+   factsheet does not is kept from the website; where the website is newer than the factsheet (a manager change after
+   the factsheet month, as at shriram in Nov 2026) the website wins and the factsheet only fills missing dates;
+   a printed start date earlier than the scheme's own inception (whiteoak) is replaced by the inception date.
    Still not done: kotak (bot challenge on every request, including the direct PDF link; no PDF supplied yet).
    Never get around a challenge, captcha or declaration; record it and keep last month's file.
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
