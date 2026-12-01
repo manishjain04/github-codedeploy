@@ -6,7 +6,7 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
 ## Steps
 
 1. Credentials: the AWS keys are in the lower-case variables `aws_access_key_id` / `aws_secret_access_key`
-   (the upper-case ones hold proxy placeholders). `pip install boto3 pymupdf`.
+   (the upper-case ones hold proxy placeholders). `pip install boto3 pymupdf pillow`.
 2. Fetch inputs: `python3 in_people_kb/fetch_inputs.py WORK` → `WORK/raw`, `WORK/verify`, `WORK/managers`.
    Keep a copy of `WORK/managers` as `WORK/managers_prev` for the comparison in step 5.
 3. Refresh factsheet extractions, one fund house at a time, following `in_people_kb/managers/BRIEF.md`.
@@ -18,6 +18,9 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    ppfas, quant, sbi, sundaram, tata, uti (factsheet PDFs on d3ce1o48hc5oli.cloudfront.net; three schemes with no
    factsheet page are carried from www.utimf.com). Not readable from the cloud: hdfc (site refuses), kotak (captcha).
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
+3b. New managers. The rebuild makes a `factsheet_only` entry for anyone a factsheet names who has no biography.
+   For those, write short bios following `in_people_kb/managers/BIOS_BRIEF.md` (worklist = the `factsheet_only`
+   rows of `gold/in/people/index.json`) and save them as `WORK/raw/bios_<house>_<yyyymm>.json`.
 4. Rebuild and upload:
    `python3 in_people_kb/build.py --raw WORK/raw --verify WORK/verify --managers WORK/managers --out WORK/out --upload`
    This rewrites `gold/in/people/`, `gold/in/mf/managers/`, and the wiki under `learn/courses/veterans/`.

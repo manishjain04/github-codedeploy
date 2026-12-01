@@ -181,6 +181,9 @@ def clean(rec, batch):
             issues.append(f"current role last confirmed by a source dated '{seen or 'unknown'}', not 2026")
     if r.get("confidence") not in ("high", "medium", "low"):
         r["confidence"] = "medium"
+    ph = r.get("photo")
+    if not (isinstance(ph, dict) and str(ph.get("url", "")).startswith("https://")):
+        r.pop("photo", None)
     r["_batches"] = [batch]
     r["_issues"] = issues
     return r
@@ -353,6 +356,30 @@ def managers(mgr_dir, people, masters, run):
     for r in roster.values():
         cands = [p for p in people.values() if p["lake_links"]["amc_id"] == r["amc_id"] and
                  any(same_person(n, r["name"]) for n in [p["name"]] + [a for a in p["aliases"] if isinstance(a, str)])]
+        if not cands:
+            # Named in a factsheet, in nobody's research: an entry holding only what the factsheet says, so every
+            # manager has a page. A biography batch replaces it as soon as one names this person at this house.
+            h = next(x for x in houses if x["house"] == r["house"])
+            src = h.get("source") or {}
+            slug = slugify(r["name"])
+            if slug in people:
+                slug = slugify(r["name"] + "-" + r["house"])
+            n = len(r["schemes"])
+            stub = clean({"name": r["name"], "slug": slug, "segment": "mutual_fund", "status": "active",
+                          "current": {"role": "Fund manager", "organisation": h["amc"], "org_type": "amc", "since": None,
+                                      "verified_from_source_dated": src.get("as_on")},
+                          "summary": f"Named as a fund manager on {n} scheme{'' if n == 1 else 's'} of {h['amc']} in its "
+                                     f"{'factsheet' if src.get('kind') == 'factsheet' else 'website'} dated {src.get('as_on')}.",
+                          "factsheet_only": True, "confidence": "medium",
+                          "uncertain": ["No biography has been researched for this person yet."],
+                          "portfolio_tracking": {"method": "mf_monthly_disclosure", "names_in_filings": [], "notes": ""},
+                          "sources": [{"url": str(src.get("url") or "").split(" ")[0], "title": h["amc"] + " factsheet",
+                                       "date": src.get("as_on"), "supports": "named as fund manager on the schemes listed"}]},
+                         "factsheet_roster")
+            stub["lake_links"] = {"amc_id": r["amc_id"], "house": r["house"], "schemes": [], "unmatched": [], "past_amc_ids": []}
+            stub["researched_on"] = run
+            people[slug] = stub
+            cands = [stub]
         r["slug"] = cands[0]["slug"] if len(cands) == 1 else None
         if len(cands) != 1:
             continue
@@ -387,7 +414,9 @@ def managers(mgr_dir, people, masters, run):
         "generated": now, "summary": {"houses": len(houses), "schemes": sum(h["schemes"] for h in houses),
                                       "matched_to_amfi": sum(h["matched_to_amfi"] for h in houses),
                                       "scheme_codes": len(by_scheme), "managers": len(roster),
-                                      "managers_in_register": sum(1 for r in roster.values() if r["slug"])},
+                                      "managers_in_register": sum(1 for r in roster.values() if r["slug"]),
+                                      "with_a_biography": sum(1 for r in roster.values() if r["slug"] and
+                                                              not people[r["slug"]].get("factsheet_only"))},
         "houses": houses}
     return out
 
@@ -472,7 +501,7 @@ def portfolios(client, mgr, cache_dir):
     return out
 
 
-def mf_pages(mgr, masters):
+def mf_pages(mgr, masters, people=None):
     """Small read-ready files for the Mutual Fund pages (/in/mf/ and the stock page):
       scheme/<code>.json  who runs one fund - written for EVERY live code of the scheme (each plan and option),
                           because a scheme page can be opened on any of them
@@ -483,11 +512,14 @@ def mf_pages(mgr, masters):
     if not roster:
         return {}
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
+    register = people or {}
     out, people, index = {}, [], {}
     for m in roster:
         m["key"] = m.get("slug") or slugify(m["house"] + "-" + m["name"])
         index[(m["house"], norm(m["name"]))] = len(people)      # the roster's own key: spelling variants are one person
-        people.append({"n": m["name"], "h": m["amc_id"], "s": m.get("slug"), "k": m["key"], "c": len(m["schemes"])})
+        face = ((register.get(m.get("slug")) or {}).get("photo") or {}).get("path")
+        people.append({"n": m["name"], "h": m["amc_id"], "s": m.get("slug"), "k": m["key"], "c": len(m["schemes"]),
+                       **({"p": face} if face else {})})
     lookup = {}
     for h in houses:
         doc = mgr.get(f"gold/in/mf/managers/by_house/{h['house']}.json") or {}
@@ -517,6 +549,7 @@ def mf_pages(mgr, masters):
                     sinces.append(since)
                 ms.append({"name": nm, "slug": people[i]["s"], "key": people[i]["k"], "since": since,
                            "role": x.get("role"), "schemes": people[i]["c"],
+                           **({"photo": people[i]["p"]} if people[i].get("p") else {}),
                            "joined_in_last_12m": bool(since and cutoff and since[:7] > cutoff and not young)})
                 team.setdefault(i, []).append({"scheme": row["scheme"], "code": row["codes"].get("regular") or
                                                row["codes"].get("direct") or row["codes"].get("none"),
@@ -537,6 +570,7 @@ def mf_pages(mgr, masters):
             "source": {"kind": src.get("kind"), "url": src.get("url"), "month": src.get("month")},
             "schemes": h["schemes"],
             "managers": sorted(({"name": people[i]["n"], "slug": people[i]["s"], "key": people[i]["k"],
+                                 **({"photo": people[i]["p"]} if people[i].get("p") else {}),
                                  "schemes": len(v), "equity_cr": ((by_key.get(people[i]["k"]) or {}).get("portfolio") or {}).get("equity_cr"),
                                  "longest_since": min((x["since"] for x in v if x["since"]), default=None),
                                  "funds": v} for i, v in team.items()), key=lambda x: (-x["schemes"], x["name"]))}
@@ -547,6 +581,90 @@ def mf_pages(mgr, masters):
         "houses": {h["amc_id"]: {"as_on": (h.get("source") or {}).get("as_on"), "kind": (h.get("source") or {}).get("kind")}
                    for h in houses},
         "managers": people, "codes": lookup}
+    return out
+
+
+PHOTO_PREFIX = "gold/in/people/photos/"
+PHOTO_TYPES = {"image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp"}
+
+
+def photos(people, cache_dir, run):
+    """Copy each person's photo into the lake (Manish, 1 Dec 2026: "copy in the lake and create a basic directory of
+    where you got it from"). The site's Content-Security-Policy only shows images from its own origin, so a link to
+    the fund house's file would not display.
+
+    Only what a research record named: `photo.url` on a page that ties the image to the person by name. Refused: a
+    non-image, an SVG, anything outside 2 KB - 8 MB or under 80 px, and any file that turns up for two different people (a
+    placeholder avatar). The directory (photos/index.json) says where every file came from, and what was refused."""
+    import hashlib, subprocess
+    os.makedirs(cache_dir, exist_ok=True)
+    got, refused = {}, []
+    for slug, p in sorted(people.items()):
+        ph = p.get("photo")
+        if not (isinstance(ph, dict) and str(ph.get("url", "")).startswith("https://")):
+            p.pop("photo", None)
+            continue
+        raw, meta = os.path.join(cache_dir, slug + ".bin"), os.path.join(cache_dir, slug + ".json")
+        if not (os.path.exists(raw) and os.path.exists(meta) and json.load(open(meta)).get("url") == ph["url"]):
+            r = subprocess.run(["curl", "-sL", "--max-time", "40", "-A", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                                "Chrome/120 Safari/537.36", "-o", raw, "-w", "%{http_code}\t%{content_type}", ph["url"]],
+                               capture_output=True, text=True)
+            code, _, ctype = (r.stdout or "000\t").partition("\t")
+            json.dump({"url": ph["url"], "code": code, "type": ctype.split(";")[0].strip().lower(), "fetched_on": run},
+                      open(meta, "w"))
+        m = json.load(open(meta))
+        size = os.path.getsize(raw) if os.path.exists(raw) else 0
+        why = (f"HTTP {m['code']}" if m["code"] != "200" else f"not a photo type ({m['type'] or 'none'})"
+               if m["type"] not in PHOTO_TYPES else f"size {size} bytes" if not 2000 <= size <= 8_000_000 else "")
+        if why:
+            refused.append({"slug": slug, "name": p["name"], "source_url": ph["url"], "why": why})
+            continue
+        # One small JPEG per person: the pages show a portrait at about 110 px, and the originals run to megabytes.
+        try:
+            from PIL import Image
+            import io
+            im = Image.open(raw)
+            im.load()
+            if min(im.size) < 80:
+                refused.append({"slug": slug, "name": p["name"], "source_url": ph["url"], "why": f"too small ({im.size[0]}x{im.size[1]})"})
+                continue
+            if im.mode in ("RGBA", "LA", "P"):                       # flatten transparency onto white
+                im = im.convert("RGBA")
+                flat = Image.new("RGB", im.size, (255, 255, 255))
+                flat.paste(im, mask=im.split()[-1])
+                im = flat
+            im = im.convert("RGB")
+            im.thumbnail((480, 480))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=85, optimize=True)
+            body, m = buf.getvalue(), {**m, "type": "image/jpeg", "original_bytes": size}
+        except ImportError:
+            body = open(raw, "rb").read()
+        except Exception as e:
+            refused.append({"slug": slug, "name": p["name"], "source_url": ph["url"], "why": "not a readable image: " + str(e)[:60]})
+            continue
+        got[slug] = (body, m)
+    seen = collections.Counter(hashlib.md5(b).hexdigest() for b, _ in got.values())
+    out, rows = {}, []
+    for slug, (body, m) in sorted(got.items()):
+        p, ph = people[slug], people[slug]["photo"]
+        if seen[hashlib.md5(body).hexdigest()] > 1:
+            refused.append({"slug": slug, "name": p["name"], "source_url": ph["url"],
+                            "why": "the same file is given for more than one person"})
+            continue
+        key = f"{PHOTO_PREFIX}{slug}.{PHOTO_TYPES[m['type']]}"
+        out[key] = body
+        ph.update(file=key, path="/d/" + key, bytes=len(body), fetched_on=m["fetched_on"])   # resized to 480 px, JPEG
+        rows.append({"slug": slug, "name": p["name"], "file": key, "bytes": len(body), "source_url": ph["url"],
+                     "source_page": ph.get("source_page"), "credit": ph.get("credit"), "licence": ph.get("licence"),
+                     "labelled_by": ph.get("labelled_by"), "fetched_on": m["fetched_on"]})
+    for r in refused:                    # a photo that was not copied is not offered to any page
+        people[r["slug"]]["photo"].pop("path", None)
+    out[PHOTO_PREFIX + "index.json"] = {
+        "note": "Where each photograph came from. Each was copied from the page named, which shows it beside the "
+                "person's name. Photographs remain the property of the organisation credited (or are used under the "
+                "licence stated); they are shown to identify the person and for no other purpose.",
+        "photos": rows, "not_copied": refused}
     return out
 
 
@@ -584,6 +702,7 @@ def views(people, masters, run, verified):
                      "amc_id": p["lake_links"]["amc_id"], "house": p["lake_links"]["house"],
                      "schemes": len(p["lake_links"]["schemes"]), "experience_years": p.get("experience_years"),
                      "known_for": (p["known_for"] or [None])[0], "confidence": p["confidence"],
+                     "factsheet_only": bool(p.get("factsheet_only")), "photo": (p.get("photo") or {}).get("path"),
                      "verified": (p.get("verification") or {}).get("verdict"),
                      "source_passes": sorted({c["file"].split("_", 1)[1].rsplit(".", 1)[0] for c in p.get("checks", [])
                                                if c["kind"] == "source_pass"}),
@@ -705,14 +824,15 @@ def main():
     if a.verify and os.path.isdir(a.verify):         # keep the check files in the lake so a rebuild needs only the lake
         for path in sorted(glob.glob(os.path.join(a.verify, "*.json"))):
             bronze[f"bronze/in/people/checks/{os.path.basename(path)}"] = json.load(open(path))
+    pics = photos(people, os.path.join(a.out, "_cache", "photos"), a.run)
     if mgr:
         mgr.update(portfolios(client, mgr, os.path.join(a.out, "_cache", "holdings")))
-        mgr.update(mf_pages(mgr, masters))
+        mgr.update(mf_pages(mgr, masters, people))
         book = {m["slug"]: m["portfolio"] for m in mgr["gold/in/mf/managers/roster.json"]["managers"]
                 if m.get("slug") and m.get("portfolio")}
         for slug, pf in book.items():
             people[slug]["lake_links"]["portfolio"] = pf
-    objects = {**bronze, **mgr, **views(people, masters, a.run, verified)}
+    objects = {**bronze, **mgr, **pics, **views(people, masters, a.run, verified)}
     for name in ("README.md", "schema.md"):
         path = os.path.join(a.docs, name)
         if os.path.exists(path):
@@ -722,6 +842,10 @@ def main():
     for key, body in objects.items():
         path = os.path.join(a.out, key)
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(body, bytes):
+            with open(path, "wb") as f:
+                f.write(body)
+            continue
         with open(path, "w") as f:
             f.write(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, indent=1))
     idx = objects["gold/in/people/index.json"]["summary"]
@@ -748,6 +872,13 @@ def main():
 
         def put(item):
             key, body = item
+            if isinstance(body, bytes):
+                if live.get(key) != hashlib.md5(body).hexdigest():
+                    client.put_object(Bucket=BUCKET, Key=key, Body=body, CacheControl="public, max-age=86400",
+                                      ContentType={"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[key.rsplit(".", 1)[1]])
+                else:
+                    skipped.append(key)
+                return
             data = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, separators=(",", ":"))
             if live.get(key) == hashlib.md5(data.encode("utf-8")).hexdigest():
                 skipped.append(key)             # byte-identical to the live object: nothing to write

@@ -51,3 +51,12 @@ Validate it parses (`python3 -c "import json;json.load(open(PATH))"`) before you
   "sources": [{"url": "...", "title": "...", "date": "YYYY-MM-DD or YYYY", "supports": "what fact"}]
 }
 ```
+
+## Added 1 Dec 2026
+
+- `summary` — two or three plain sentences about the person (under 60 words). Shown at the top of their entry.
+- `photo` — `{"url", "source_page", "credit", "licence"?, "labelled_by"}`: an image the source page itself ties to the
+  person by name. The builder copies it to `gold/in/people/photos/<slug>.jpg` (480 px JPEG) and adds `file`, `path`,
+  `bytes`, `fetched_on`. Where each file came from is in `gold/in/people/photos/index.json`.
+- `factsheet_only: true` — an entry the builder made for a manager a factsheet names but no research batch covers.
+  It holds the fund house, the schemes and start dates, and nothing else.
