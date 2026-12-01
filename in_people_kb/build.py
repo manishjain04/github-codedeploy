@@ -80,7 +80,15 @@ def load_masters(client):
         e = by_amc[r[cols["amc"]]].setdefault(scheme_key(r[cols["name"]]),
                                               {"name": r[cols["name"]], "category": r[cols["category"]], "codes": {}})
         e["codes"].setdefault(r[cols["plan"]] or "none", r[cols["code"]])
-    return {"amcs": amc_rows, "schemes": by_amc, "schemes_as_of": newest}
+    every = collections.defaultdict(lambda: collections.defaultdict(list))   # amc -> scheme_key -> every live code
+    for r in live:
+        every[r[cols["amc"]]][scheme_key(r[cols["name"]])].append(r[cols["code"]])
+    born = {}                                    # (amc, scheme_key) -> the day AMFI first carried any of its codes
+    for r in live:
+        k = (r[cols["amc"]], scheme_key(r[cols["name"]]))
+        if r[cols["first_seen"]] and (k not in born or r[cols["first_seen"]] < born[k]):
+            born[k] = r[cols["first_seen"]]
+    return {"amcs": amc_rows, "schemes": by_amc, "schemes_as_of": newest, "all_codes": every, "born": born}
 
 
 AMC_ALIASES = {  # how organisations are commonly written -> AMFI AMC short name
@@ -451,6 +459,84 @@ def portfolios(client, mgr, cache_dir):
     return out
 
 
+def mf_pages(mgr, masters):
+    """Small read-ready files for the Mutual Fund pages (/in/mf/ and the stock page):
+      scheme/<code>.json  who runs one fund - written for EVERY live code of the scheme (each plan and option),
+                          because a scheme page can be opened on any of them
+      house/<amc_id>.json the team at one fund house, keyed the way /in/mf/house.html?id= is
+      lookup.json         code -> managers for every covered scheme, for the finder, compare and the stock page"""
+    roster = (mgr.get("gold/in/mf/managers/roster.json") or {}).get("managers") or []
+    houses = (mgr.get("gold/in/mf/managers/index.json") or {}).get("houses") or []
+    if not roster:
+        return {}
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).isoformat(timespec="seconds")
+    out, people, index = {}, [], {}
+    for m in roster:
+        m["key"] = m.get("slug") or slugify(m["house"] + "-" + m["name"])
+        index[(m["house"], norm(m["name"]))] = len(people)      # the roster's own key: spelling variants are one person
+        people.append({"n": m["name"], "h": m["amc_id"], "s": m.get("slug"), "k": m["key"], "c": len(m["schemes"])})
+    lookup = {}
+    for h in houses:
+        doc = mgr.get(f"gold/in/mf/managers/by_house/{h['house']}.json") or {}
+        src, amc_name = h.get("source") or {}, h["amc"]
+        as_on = src.get("as_on")
+        cutoff = None
+        if as_on:
+            d = datetime.date.fromisoformat(as_on)
+            cutoff = d.replace(year=d.year - 1).isoformat()[:7]       # "in the last 12 months", to the month
+        team = collections.OrderedDict()
+        for row in doc.get("rows", []):
+            if not row.get("codes"):
+                continue
+            codes = masters["all_codes"].get(amc_name, {}).get(scheme_key(row["scheme"])) or list(row["codes"].values())
+            ms, sinces = [], []
+            # A fund younger than a year has only new managers; that is a launch, not a change of hands.
+            born = masters["born"].get((amc_name, scheme_key(row["scheme"])))
+            young = bool(born and cutoff and born[:7] > cutoff)
+            for x in row["managers"]:
+                nm = TITLES.sub("", x["name"]).strip()
+                i = index.get((h["house"], norm(nm)))
+                if i is None:
+                    continue
+                nm = people[i]["n"]
+                since = x.get("since")
+                if since:
+                    sinces.append(since)
+                ms.append({"name": nm, "slug": people[i]["s"], "key": people[i]["k"], "since": since,
+                           "role": x.get("role"), "schemes": people[i]["c"],
+                           "joined_in_last_12m": bool(since and cutoff and since[:7] > cutoff and not young)})
+                team.setdefault(i, []).append({"scheme": row["scheme"], "code": row["codes"].get("regular") or
+                                               row["codes"].get("direct") or row["codes"].get("none"),
+                                               "since": since, "role": x.get("role")})
+            if not ms:
+                continue
+            body = {"generated": now, "scheme": row["scheme"], "amc_id": h["amc_id"], "amc": amc_name,
+                    "as_on": as_on, "source": {"kind": src.get("kind"), "url": src.get("url"), "month": src.get("month")},
+                    "managers": ms, "newest_since": max(sinces) if sinces else None, "fund_first_seen": born,
+                    "any_since_missing": any(not x["since"] for x in ms),
+                    "joined_in_last_12m": [x["name"] for x in ms if x["joined_in_last_12m"]]}
+            for code in codes:
+                out[f"gold/in/mf/managers/scheme/{code}.json"] = {"code": code, **body}
+                lookup[str(code)] = [[index[(h["house"], norm(x["name"]))], x["since"], x["role"]] for x in ms]
+        by_key = {m["key"]: m for m in roster if m["house"] == h["house"]}
+        out[f"gold/in/mf/managers/house/{h['amc_id']}.json"] = {
+            "generated": now, "amc_id": h["amc_id"], "amc": amc_name, "as_on": as_on,
+            "source": {"kind": src.get("kind"), "url": src.get("url"), "month": src.get("month")},
+            "schemes": h["schemes"],
+            "managers": sorted(({"name": people[i]["n"], "slug": people[i]["s"], "key": people[i]["k"],
+                                 "schemes": len(v), "equity_cr": ((by_key.get(people[i]["k"]) or {}).get("portfolio") or {}).get("equity_cr"),
+                                 "longest_since": min((x["since"] for x in v if x["since"]), default=None),
+                                 "funds": v} for i, v in team.items()), key=lambda x: (-x["schemes"], x["name"]))}
+    out["gold/in/mf/managers/lookup.json"] = {
+        "generated": now, "note": "AMFI scheme code -> [[index into managers, managing since, role], ...] for every "
+        "live plan and option of each scheme read from a factsheet. A code that is absent means the fund house "
+        "has not been read, not that the fund has no manager.",
+        "houses": {h["amc_id"]: {"as_on": (h.get("source") or {}).get("as_on"), "kind": (h.get("source") or {}).get("kind")}
+                   for h in houses},
+        "managers": people, "codes": lookup}
+    return out
+
+
 def build(raw_dir, verify_dir, run, masters):
     people, bronze = {}, {}
     for path in sorted(glob.glob(os.path.join(raw_dir, "*.json"))):
@@ -608,6 +694,7 @@ def main():
             bronze[f"bronze/in/people/checks/{os.path.basename(path)}"] = json.load(open(path))
     if mgr:
         mgr.update(portfolios(client, mgr, os.path.join(a.out, "_cache", "holdings")))
+        mgr.update(mf_pages(mgr, masters))
         book = {m["slug"]: m["portfolio"] for m in mgr["gold/in/mf/managers/roster.json"]["managers"]
                 if m.get("slug") and m.get("portfolio")}
         for slug, pf in book.items():
@@ -640,6 +727,22 @@ def main():
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(put, sorted(objects.items())))
         print(f"uploaded {len(objects)} objects to s3://{BUCKET}/")
+        # FOWCode's rule: every S3 write lands in the s3-transfer audit trail. Record this run when the helper is here.
+        helper = os.path.expanduser("~/.claude/skills/s3-transfer/scripts/audit.py")
+        if os.path.exists(helper):
+            import subprocess
+            man = os.path.join(a.out, "_upload_manifest.tsv")
+            with open(man, "w") as f:
+                for key in sorted(objects):
+                    path = os.path.join(a.out, key)
+                    f.write(f"{key}\t{path}\t{os.path.getsize(path)}\n")
+            r = subprocess.run([sys.executable, helper, "record-manifest", "--operation", "upload", "--direction", "to-s3",
+                                "--bucket", BUCKET, "--region", "ap-south-1", "--status", "success", "--manifest", man],
+                               capture_output=True, text=True)
+            subprocess.run([sys.executable, helper, "flush"], capture_output=True, text=True)
+            print("audited" if r.returncode == 0 else "audit record FAILED: " + r.stderr.strip()[-200:])
+        else:
+            print("NOT AUDITED: s3-transfer audit helper not found at " + helper)
 
 
 if __name__ == "__main__":
