@@ -200,6 +200,12 @@ def clean(rec, batch):
     ph = r.get("photo")
     if not (isinstance(ph, dict) and str(ph.get("url", "")).startswith("https://")):
         r.pop("photo", None)
+    # Biography batches: look again when the house's fund document is next updated, unless a fund house document
+    # already states the biography. A batch may set the flag itself; otherwise it follows from confidence.
+    if str(batch).startswith("bios_") and not isinstance(r.get("bio_recheck"), dict):
+        high = r.get("confidence") == "high"
+        r["bio_recheck"] = {"needed": not high, "basis": "fund_house_document" if high else "third_party",
+                            "checked_against": str(r["current"].get("verified_from_source_dated") or "")[:7] or None}
     r["_batches"] = [batch]
     r["_issues"] = issues
     return r
@@ -399,6 +405,7 @@ def managers(mgr_dir, people, masters, run):
                           "summary": f"Named as a fund manager on {n} scheme{'' if n == 1 else 's'} of {h['amc']} in its "
                                      f"{'factsheet' if src.get('kind') == 'factsheet' else 'website'} dated {src.get('as_on')}.",
                           "factsheet_only": True, "confidence": "medium",
+                          "bio_recheck": {"needed": True, "basis": "none", "checked_against": src.get("month")},
                           "uncertain": ["No biography has been researched for this person yet."],
                           "portfolio_tracking": {"method": "mf_monthly_disclosure", "names_in_filings": [], "notes": ""},
                           "sources": [{"url": str(src.get("url") or "").split(" ")[0], "title": h["amc"] + " factsheet",
@@ -853,7 +860,8 @@ def views(people, masters, run, verified):
                      "amc_id": p["lake_links"]["amc_id"], "house": p["lake_links"]["house"],
                      "schemes": len(p["lake_links"]["schemes"]), "experience_years": p.get("experience_years"),
                      "known_for": (p["known_for"] or [None])[0], "confidence": p["confidence"],
-                     "factsheet_only": bool(p.get("factsheet_only")), "photo": (p.get("photo") or {}).get("path"),
+                     "factsheet_only": bool(p.get("factsheet_only")),
+                     "bio_recheck": bool((p.get("bio_recheck") or {}).get("needed")), "photo": (p.get("photo") or {}).get("path"),
                      "verified": (p.get("verification") or {}).get("verdict"),
                      "source_passes": sorted({c["file"].split("_", 1)[1].rsplit(".", 1)[0] for c in p.get("checks", [])
                                                if c["kind"] == "source_pass"}),

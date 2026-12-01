@@ -60,3 +60,8 @@ Validate it parses (`python3 -c "import json;json.load(open(PATH))"`) before you
   `bytes`, `fetched_on`. Where each file came from is in `gold/in/people/photos/index.json`.
 - `factsheet_only: true` — an entry the builder made for a manager a factsheet names but no research batch covers.
   It holds the fund house, the schemes and start dates, and nothing else.
+- `bio_recheck: {needed, basis, checked_against}` — on fund-manager biographies. `needed: true` means look for an
+  official profile again the next time that house's fund document (factsheet, SID/KIM) is updated. `basis` is
+  `fund_house_document` (official; no recheck), `factsheet_line_only` (only the experience/qualification line a
+  factsheet prints), `third_party` (no fund house document) or `none` (no biography yet). `checked_against` is the
+  month (YYYY-MM) of the fund document last looked at. The register index carries it as a boolean.

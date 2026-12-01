@@ -14,12 +14,12 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    change every month, and layouts sometimes do, so find the new file, run the script, then spot-check 8 schemes
    against the raw text before accepting it. Write `WORK/managers/<house>.json`. If a house's new factsheet is not
    out or cannot be read, keep last month's file untouched and say so in the report.
-   Houses done so far (41). From factsheets: absl, ask, axis, bandhan (PDF on storage.googleapis.com), baroda-bnp,
+   Houses done so far (52). From factsheets: absl, ask, axis, bandhan (PDF on storage.googleapis.com), baroda-bnp,
    capitalmind, choice, dsp, franklin, helios, hsbc, icici-pru, invesco, iti, lic, mirae, monarch, motilal, nippon, nj,
    old-bridge, ppfas, quant, quantum, samco, sbi, sundaram, tata, taurus, trust, unifi, uti, wealth-co.
    From the fund house website, because the factsheet file host is not allowed or there is none: angel-one, bajaj,
    canara-robeco, groww, jio-blackrock, shriram, whiteoak, zerodha (site moved to www.zerodhacasefunds.com).
-   Not readable from the cloud, done from factsheet PDFs the owner downloads and supplies (49 houses with these): hdfc,
+   Not readable from the cloud, done from factsheet PDFs the owner downloads and supplies: hdfc,
    edelweiss (Akamai refuses), navi (Cloudflare challenge; two PDFs, active and passive), union (site refuses), jm,
    mahindra-manulife, boi (data on API or file hosts that are not allowed), 360-one (factsheet on a blocked host; its
    page also asks for a residency declaration - do not click it). Each has `extract_<house>.py <pdf>`; run with
@@ -30,9 +30,20 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    factsheet does not is kept from the website; where the website is newer than the factsheet (a manager change after
    the factsheet month, as at shriram in Nov 2026) the website wins and the factsheet only fills missing dates;
    a printed start date earlier than the scheme's own inception (whiteoak) is replaced by the inception date.
-   Still not done: kotak (bot challenge on every request, including the direct PDF link; no PDF supplied yet).
+   Also from owner-supplied PDFs: pgim, abakkus, lakshya (one scheme; read by hand), samco (its October 2026 download
+   returned HTTP 500 from the cloud; "Managing since: Inception" is filled from the Date of Allotment on the page).
+   Still not done: kotak (bot challenge on every request; the 37 MB PDF is over the Drive connector's 10 MB limit, so
+   only 18 of 120 schemes were read - held in `_partial_kotak.json.bak`, not published; needs the PDF shrunk or split),
+   alphagrep and carnelian (sites not reachable; carnelian's mutual fund site is carnelianmf.com, not the PMS site).
    Never get around a challenge, captcha or declaration; record it and keep last month's file.
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
+3a. Biography recheck. Every manager biography carries `bio_recheck {needed, basis, checked_against}` (see schema.md).
+   After a house's fund document is refreshed in step 3, list the people at that house with `needed: true` (the
+   register index row has `bio_recheck: true`) and whose `checked_against` is older than the new document's month.
+   For those, look again for an official profile, following `managers/BIOS_BRIEF.md`: the new factsheet first, then
+   the house's SID/KIM/SAI and team page. If a fund house document now gives the background, rewrite the record in
+   `raw/bios_<house>.json` with basis `fund_house_document`, `needed: false`. If not, only move `checked_against`
+   to the new month. Never fill from memory. Report how many were rechecked and how many became official.
 3b. New managers. The rebuild makes a `factsheet_only` entry for anyone a factsheet names who has no biography.
    For those, write short bios following `in_people_kb/managers/BIOS_BRIEF.md` (worklist = the `factsheet_only`
    rows of `gold/in/people/index.json`) and save them as `WORK/raw/bios_<house>_<yyyymm>.json`.
