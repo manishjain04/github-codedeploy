@@ -308,7 +308,9 @@ def managers(mgr_dir, people, masters, run):
             mgrs = [m for m in sc.get("managers") or [] if isinstance(m, dict) and m.get("name")]
             if not sc.get("scheme") or not mgrs:
                 continue
-            hit, how = match_scheme(sc["scheme"], amc, masters)
+            hit, how = (match_scheme(sc["amfi_name"], amc, masters)[0], "named") if sc.get("amfi_name") else (None, None)
+            if not hit:                       # no hand-set AMFI name, or it no longer exists: match on the printed name
+                hit, how = match_scheme(sc["scheme"], amc, masters)
             if not hit:                       # "X Fund (Erstwhile known as Y Fund)" -> "X Fund"
                 bare = re.sub(r"\s*\([^)]*\)", "", sc["scheme"]).strip()
                 if bare and bare != sc["scheme"]:
@@ -510,7 +512,7 @@ def mf_pages(mgr, masters):
                                                "since": since, "role": x.get("role")})
             if not ms:
                 continue
-            body = {"generated": now, "scheme": row["scheme"], "amc_id": h["amc_id"], "amc": amc_name,
+            body = {"scheme": row["scheme"], "amc_id": h["amc_id"], "amc": amc_name,
                     "as_on": as_on, "source": {"kind": src.get("kind"), "url": src.get("url"), "month": src.get("month")},
                     "managers": ms, "newest_since": max(sinces) if sinces else None, "fund_first_seen": born,
                     "any_since_missing": any(not x["since"] for x in ms),
@@ -553,7 +555,7 @@ def build(raw_dir, verify_dir, run, masters):
         verified = sum(1 for p in people.values() if p.get("verification"))
     for p in people.values():
         link(p, masters)
-        p["researched_on"] = run
+        p["researched_on"] = p.get("researched_on") or run      # the day the batch was researched, not today
     return people, bronze, verified
 
 
@@ -717,23 +719,42 @@ def main():
     if a.upload:
         from concurrent.futures import ThreadPoolExecutor
 
+        import hashlib
+        live = {}                       # key -> ETag of what is in the lake now, for the prefixes this build writes
+        for prefix in sorted({k.split("/", 3)[0] + "/" + "/".join(k.split("/")[1:3]) + "/" for k in objects}):
+            token = None
+            while True:
+                kw = dict(Bucket=BUCKET, Prefix=prefix, MaxKeys=1000)
+                if token:
+                    kw["ContinuationToken"] = token
+                r = client.list_objects_v2(**kw)
+                for o in r.get("Contents", []):
+                    live[o["Key"]] = o["ETag"].strip('"')
+                token = r.get("NextContinuationToken")
+                if not token:
+                    break
+        skipped = []
+
         def put(item):
             key, body = item
             data = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+            if live.get(key) == hashlib.md5(data.encode("utf-8")).hexdigest():
+                skipped.append(key)             # byte-identical to the live object: nothing to write
+                return
             ctype = ("text/markdown; charset=utf-8" if key.endswith(".md") else
                      "text/html; charset=utf-8" if key.endswith(".html") else "application/json")
             client.put_object(Bucket=BUCKET, Key=key, Body=data.encode("utf-8"), ContentType=ctype)
 
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(put, sorted(objects.items())))
-        print(f"uploaded {len(objects)} objects to s3://{BUCKET}/")
+        print(f"uploaded {len(objects) - len(skipped)} objects to s3://{BUCKET}/, {len(skipped)} unchanged and left alone")
         # FOWCode's rule: every S3 write lands in the s3-transfer audit trail. Record this run when the helper is here.
         helper = os.path.expanduser("~/.claude/skills/s3-transfer/scripts/audit.py")
         if os.path.exists(helper):
             import subprocess
             man = os.path.join(a.out, "_upload_manifest.tsv")
             with open(man, "w") as f:
-                for key in sorted(objects):
+                for key in sorted(set(objects) - set(skipped)):
                     path = os.path.join(a.out, key)
                     f.write(f"{key}\t{path}\t{os.path.getsize(path)}\n")
             r = subprocess.run([sys.executable, helper, "record-manifest", "--operation", "upload", "--direction", "to-s3",
