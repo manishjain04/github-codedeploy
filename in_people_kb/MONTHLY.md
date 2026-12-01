@@ -14,7 +14,7 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    change every month, and layouts sometimes do, so find the new file, run the script, then spot-check 8 schemes
    against the raw text before accepting it. Write `WORK/managers/<house>.json`. If a house's new factsheet is not
    out or cannot be read, keep last month's file untouched and say so in the report.
-   Houses done so far (52). From factsheets: absl, ask, axis, bandhan (PDF on storage.googleapis.com), baroda-bnp,
+   Houses done so far (53). From factsheets: absl, ask, axis, bandhan (PDF on storage.googleapis.com), baroda-bnp,
    capitalmind, choice, dsp, franklin, helios, hsbc, icici-pru, invesco, iti, lic, mirae, monarch, motilal, nippon, nj,
    old-bridge, ppfas, quant, quantum, samco, sbi, sundaram, tata, taurus, trust, unifi, uti, wealth-co.
    From the fund house website, because the factsheet file host is not allowed or there is none: angel-one, bajaj,
@@ -34,7 +34,9 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    returned HTTP 500 from the cloud; "Managing since: Inception" is filled from the Date of Allotment on the page).
    Still not done: kotak (bot challenge on every request; the 37 MB PDF is over the Drive connector's 10 MB limit, so
    only 18 of 120 schemes were read - held in `_partial_kotak.json.bak`, not published; needs the PDF shrunk or split),
-   alphagrep and carnelian (sites not reachable; carnelian's mutual fund site is carnelianmf.com, not the PMS site).
+   alphagrep (site not reachable).
+   carnelian: read by hand from https://carnelianmf.com/funds/<scheme> (host allowed; managers, allotment date,
+   profiles and photos are on the fund pages; SID/KIM sit on a storage host that is not allowed). No factsheet yet.
    Never get around a challenge, captcha or declaration; record it and keep last month's file.
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
 3a. Biography recheck. Every manager biography carries `bio_recheck {needed, basis, checked_against}` (see schema.md).
