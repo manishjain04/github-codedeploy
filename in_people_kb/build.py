@@ -140,6 +140,22 @@ def match_amc(org, masters, vehicle_is_mf=False):
     return best[1] if best and looks_mf else None
 
 
+ORG_NOISE = re.compile(r"\b(ltd|limited|pvt|private|llp|inc|plc|pte|company|co|corporation|corp|asset management|"
+                       r"asset managers|asset manager|investment managers|investment management|amc|mutual funds?|mf|"
+                       r"funds management|group|india|the)\b")
+
+
+def org_key(name):
+    """One key for one firm however a record writes it: 'WhiteOak Capital Asset Management Ltd', 'WhiteOak Capital
+    (India)' and 'WhiteOak Capital' are all 'whiteoak-capital'. Words that say what kind of firm it is ARE kept
+    ('bank', 'life', 'securities', 'capital'), so HDFC Bank is not HDFC Asset Management. Empty for a non-name."""
+    t = re.sub(r"\([^)]*\)", " ", name or "")
+    t = re.split(r"\s+/\s+|;|\s+-\s+then\b", t)[0]            # "A / B" and "A; B": the first firm named
+    t = ORG_NOISE.sub(" ", norm(t))
+    t = re.sub(r"\s+", " ", t).strip()
+    return "" if t in ("", "unknown", "not found", "none", "family", "own account", "independent", "self") else t.replace(" ", "-")
+
+
 def match_scheme(fund_name, amc, masters):
     table = masters["schemes"].get(amc["name"], {})
     k = scheme_key(fund_name)
@@ -279,6 +295,15 @@ def link(p, masters):
         if a and a["id"] != links["amc_id"] and a["id"] not in seen:
             seen.add(a["id"]); links["past_amc_ids"].append(a["id"])
     p["lake_links"] = links
+    # every firm named on the record gets a key, so the page can link it to the people who work or worked there
+    def firm(name):         # a fund house keeps ONE key whether it is written as the AMC, the trust or the brand
+        a = match_amc(name, masters)
+        return a["short"].replace(" ", "-") if a else org_key(name)
+    if p["current"].get("organisation"):
+        p["current"]["org_key"] = (amc["short"].replace(" ", "-") if amc else firm(p["current"]["organisation"]))
+    for c in p["career"]:
+        if isinstance(c, dict) and c.get("organisation"):
+            c["org_key"] = firm(c["organisation"])
 
 
 # ---------------------------------------------------------------- build
@@ -380,6 +405,7 @@ def managers(mgr_dir, people, masters, run):
                                        "date": src.get("as_on"), "supports": "named as fund manager on the schemes listed"}]},
                          "factsheet_roster")
             stub["lake_links"] = {"amc_id": r["amc_id"], "house": r["house"], "schemes": [], "unmatched": [], "past_amc_ids": []}
+            stub["current"]["org_key"] = next((x["short"] for x in masters["amcs"] if x["id"] == r["amc_id"]), "").replace(" ", "-")
             stub["researched_on"] = run
             people[slug] = stub
             cands = [stub]

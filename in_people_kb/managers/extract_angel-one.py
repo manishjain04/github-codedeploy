@@ -1,37 +1,40 @@
 #!/usr/bin/env python3
-"""Angel One MF: factsheet PDFs are on cms.angelonemf.com (blocked). Fallback: product-details page on www.angelonemf.com embeds
-every scheme record in its Next.js flight data (Scheme_Name, Fund_Manager_Details_2 = manager bio, no start date).
-Usage: extract_angel-one.py KBDIR"""
-import sys, re, json, os, subprocess, time
-kb = sys.argv[1]; d = f'{kb}/factsheets/angel-one'
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
-p = f'{d}/p1.html'
-if not os.path.exists(p):
-    subprocess.run(['curl','-sL','-m','30','-A',UA,'-o',p,'https://www.angelonemf.com/product-details/angel-one-nifty-50-etf']); time.sleep(2)
-t = open(p, errors='ignore').read()
-s = ''.join(json.loads('"' + x + '"') for x in re.findall(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)</script>', t, re.S))
-dec = json.JSONDecoder(); recs = {}
-for m in re.finditer(r'"Scheme_Name":"([^"]*)"', s):
-    name = m.group(1); pos = m.start()
-    for b in range(pos, max(0, pos - 12000), -1):
-        if s[b] == '{':
-            try: o, e = dec.raw_decode(s, b)
-            except Exception: continue
-            if isinstance(o, dict) and o.get('Scheme_Name') == name and e > pos: recs[name] = o; break
-schemes = []; allm = set(); notes = []
-for name, o in sorted(recs.items()):
-    mgrs = []
-    for k, v in sorted(o.items()):
-        if k.startswith('Fund_Manager_Details'):
-            mm = re.match(r'((?:Mr|Ms|Mrs|Dr)\.?\s+[A-Z][A-Za-z\.]*(?:\s+[A-Z][A-Za-z\.]*){0,3}?)\s+(?:has|is|have|holds|was)\b', v)
-            if mm: mgrs.append({'name': re.sub(r'^(Mr|Ms|Mrs|Dr)\.?\s+', '', mm.group(1)), 'since': None, 'role': None}); allm.add(mgrs[-1]['name'])
-            else: notes.append(f'{name}: could not parse {k}: {v[:80]}')
-    if not mgrs: notes.append(f'{name}: no manager found')
-    schemes.append({'scheme': name, 'page': None, 'managers': mgrs})
-res = {'house': 'angel-one', 'amc': 'Angel One Mutual Fund',
- 'source': {'kind': 'website', 'url': 'https://www.angelonemf.com/product-details/angel-one-nifty-50-etf', 'month': '2026-12', 'as_on': '2026-12-01', 'file': p},
- 'extracted_on': '2026-12-01', 'blocked_hosts': ['cms.angelonemf.com'], 'schemes': schemes,
- 'notes': 'Factsheets (latest Factsheet-Angel-One-Mutual-Fund-Schemes-Oct-2026.pdf) are hosted on cms.angelonemf.com, which the proxy refuses (403), so the factsheet was NOT read. Scheme and manager names come from the product pages on www.angelonemf.com; they give a manager bio only, no start date, so since=null for all. Only the 11 products listed on the site (ETFs, index funds, FoFs) are covered; the factsheet may list more.' + (' ' + '; '.join(notes) if notes else ''),
- 'spot_check': {}}
+"""Angel One MF monthly factsheet (cms.angelonemf.com/amc-cms/wp-content/uploads/formidable/15/Factsheet-Angel-One-Mutual-Fund-Schemes-<Mon>-<YYYY>.pdf,
+linked from https://www.angelonemf.com/downloads) -> managers/angel-one.json. Table 'Fund Manager | Total Experience | Managing Since' per scheme page.
+Usage: extract_angel-one.py KBDIR PDF URL MONTH AS_ON   (website-based variant kept as extract_angel-one_website_fallback.py)"""
+import sys, re, json, random, pymupdf
+kb, pdf, url, month, as_on = sys.argv[1:6]
+d = pymupdf.open(pdf)
+MON = {m: i+1 for i, m in enumerate('January February March April May June July August September October November December'.split())}
+def iso(s):
+    m = re.match(r'(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+),?\s+(\d{4})', re.sub(r'\s+', ' ', s).strip()); return f'{int(m.group(3)):04d}-{MON[m.group(2)]:02d}-{int(m.group(1)):02d}'
+schemes = []; notes = []; allm = set()
+for i, p in enumerate(d):
+    t = p.get_text()
+    if 'Managing \nSince' not in t and 'Managing Since' not in t: continue
+    lines = [l.strip() for l in t.split('\n')]
+    nm = []
+    for l in lines[1:]:
+        if len(l) <= 1 or l.startswith('Type of'): break
+        nm.append(l)
+    name = re.sub(r'\s+', ' ', ' '.join(nm)).strip()
+    a = t.find('Since', t.find('Fund Manager\n')); b = t.find('Direct with the AMC', a)
+    blk = re.sub(r'\s+', ' ', t[a+5:b if b > 0 else a+500]).strip()
+    mg = [{'name': n.strip(), 'since': iso(dt), 'role': None, 'experience_years': int(ex)} for n, ex, dt in
+          re.findall(r'(?:Mr|Ms|Mrs|Dr)\.?\s+([A-Za-z\. ]+?)\s+(\d+)\s*Years?\s+(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+\d{4})', blk)]
+    for m in mg: allm.add(m['name'])
+    if not mg: notes.append(f'{name} p{i+1}: could not parse: {blk[:120]}')
+    schemes.append({'scheme': name, 'page': i + 1, 'managers': mg, '_blk': blk})
+random.seed(5); mis = []; n = 0
+for s in schemes:
+    n += 1; raw = s.pop('_blk')
+    for m in s['managers']:
+        y, mo, da = m['since'].split('-'); mon = [k for k, v in MON.items() if v == int(mo)][0]
+        if not (m['name'] in raw and re.search(str(int(da)) + r'\w*\s+' + mon + r'\s+' + y, raw)): mis.append(f"{s['scheme']}/{m['name']}")
+res = {'house': 'angel-one', 'amc': 'Angel One Mutual Fund', 'source': {'kind': 'factsheet', 'url': url, 'month': month, 'as_on': as_on, 'file': pdf},
+ 'extracted_on': '2026-12-01', 'blocked_hosts': [], 'schemes': schemes,
+ 'notes': 'Factsheet October 2026. Every scheme page has one manager row (name, total experience, Managing Since). ' + '; '.join(notes),
+ 'spot_check': {'checked': n, 'matched': n - len({x.split('/')[0] for x in mis}), 'mismatches': mis, 'note': 'all schemes: name and Managing Since date re-found in the raw table text of each page'}}
 json.dump(res, open(f'{kb}/managers/angel-one.json', 'w'), indent=1, ensure_ascii=False)
-print(len(schemes), 'schemes', len(allm), 'managers', allm); print(notes)
+for s in schemes: print(s['page'], s['scheme'], [(m['name'], m['since']) for m in s['managers']])
+print(len(schemes), 'schemes', len(allm), 'managers', res['spot_check'], notes)
