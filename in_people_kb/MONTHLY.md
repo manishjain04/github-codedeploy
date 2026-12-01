@@ -68,3 +68,11 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
 - `gold/in/mf/managers/index.json` shows the new month for each refreshed house.
 - The wiki's Manager map shows the new "data as on" dates.
 - A short report: changes, skipped houses, anything that needs a person's decision.
+
+## PMS strategy holdings (by hand, not part of the scheduled run yet)
+Carnelian (slug vikas-khemani): the owner downloads the three strategy factsheets from
+carneliancapital.co.in/presentation-factsheets and supplies them. Then
+`python3 -I in_people_kb/pms/extract_carnelian_pms.py WORK/verify/d7_pms_carnelian.json compounder.pdf shift.pdf contra.pdf`
+and rebuild. The script fails if a sheet does not parse to exactly ten holdings. If the PDFs are not supplied,
+leave last month's file in place; the page shows the factsheet month.
+

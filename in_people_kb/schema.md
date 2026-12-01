@@ -65,3 +65,8 @@ Validate it parses (`python3 -c "import json;json.load(open(PATH))"`) before you
   `fund_house_document` (official; no recheck), `factsheet_line_only` (only the experience/qualification line a
   factsheet prints), `third_party` (no fund house document) or `none` (no biography yet). `checked_against` is the
   month (YYYY-MM) of the fund document last looked at. The register index carries it as a boolean.
+- `pms_strategies[]` — on a PMS founder's profile, from the firm's own monthly strategy factsheets (which name no
+  portfolio manager): `name`, `kind` ("pms"), `factsheet_month`, `inception`, `performance_as_on`, `holdings_as_on`
+  (null when the sheet prints no date for the holdings table), `style`, `market_cap` {large, mid, small, cash},
+  `sectors[]` {name, weight}, `holdings[]` {company, weight} (names as printed, top ten only), `new_entrants[]`,
+  `exits[]`, `source`. Written as a source-pass patch (`verify/d7_pms_<firm>.json`) by `pms/extract_<firm>_pms.py`.
