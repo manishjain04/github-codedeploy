@@ -69,4 +69,6 @@ Validate it parses (`python3 -c "import json;json.load(open(PATH))"`) before you
   portfolio manager): `name`, `kind` ("pms"), `factsheet_month`, `inception`, `performance_as_on`, `holdings_as_on`
   (null when the sheet prints no date for the holdings table), `style`, `market_cap` {large, mid, small, cash},
   `sectors[]` {name, weight}, `holdings[]` {company, weight} (names as printed, top ten only), `new_entrants[]`,
-  `exits[]`, `source`. Written as a source-pass patch (`verify/d7_pms_<firm>.json`) by `pms/extract_<firm>_pms.py`.
+  `exits[]`, `source`; also `portfolio_managers[]`, `note`, `holdings_count_printed` where the document gives them.
+  A weight is null when names are printed without weights; `new_entrants`/`exits` are null when the document has no
+  such section. A firm's strategies are put on each of its people. Written as a source-pass patch (`verify/d7_pms_<firm>.json`) by `pms/extract_<firm>_pms.py`.

@@ -9,7 +9,7 @@ empty or broken extraction cannot wipe what is already published.
 import json, sys
 
 KEEP = ("name", "kind", "factsheet_month", "holdings_as_on", "performance_as_on", "inception", "style",
-        "portfolio_managers", "market_cap", "sectors", "holdings", "holdings_count_printed", "new_entrants", "exits", "source")
+        "portfolio_managers", "note", "market_cap", "sectors", "holdings", "holdings_count_printed", "new_entrants", "exits", "source")
 
 
 def main():

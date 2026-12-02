@@ -70,9 +70,22 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
 - A short report: changes, skipped houses, anything that needs a person's decision.
 
 ## PMS strategy holdings (by hand, not part of the scheduled run yet)
-Carnelian (slug vikas-khemani): the owner downloads the three strategy factsheets from
-carneliancapital.co.in/presentation-factsheets and supplies them. Then
-`python3 -I in_people_kb/pms/extract_carnelian_pms.py WORK/verify/d7_pms_carnelian.json compounder.pdf shift.pdf contra.pdf`
-and rebuild. The script fails if a sheet does not parse to exactly ten holdings. If the PDFs are not supplied,
-leave last month's file in place; the page shows the factsheet month.
-
+Five firms publish what their strategies hold; a survey on 2 Dec 2026 of the 34 PMS/AIF firms in the register found
+no public holdings for the rest. One agent per firm follows `in_people_kb/pms/BRIEF.md` and writes
+`WORK/pms/<firm>.json`; then `python3 in_people_kb/pms/to_patch.py WORK/pms/<firm>.json WORK/verify/d7_pms_<firm>.json`
+puts the strategies on each of the firm's people, and the rebuild publishes them. `to_patch.py` refuses an empty
+extraction, so a failed month leaves last month's data in place; the page prints the document month.
+- carnelian (vikas-khemani): PMS site not reachable; the owner supplies the three strategy PDFs from
+  carneliancapital.co.in/presentation-factsheets. `pms/extract_carnelian_pms.py OUT compounder.pdf shift.pdf contra.pdf`.
+- ambit (sushant-bhansali, trilok-agarwal): www.ambit.co. HTML pages are behind a Cloudflare block (do not get
+  around it); the PDFs are served at /wp-content/uploads/YYYY/MM/Ambit-<Strategy>-Portfolio-Factsheet_Mon_YY.pdf.
+  Top 5 with weights. `pms/extract_ambit.py`.
+- emkay (manish-sonthalia, sachin-shah): www.emkayglobal.com/reports/Product%20Snapshot%20-Mon%20YY.pdf, one page per
+  strategy, top 5 names without weights; the Capital Builder AIF factsheet is separate and less frequent. By hand.
+- marcellus (saurabh-mukherjea, rakshit-ranjan, pramod-gubbi): marcellus.in/wp-content/uploads/product-decks/ccp-direct.pdf.
+  Only Consistent Compounders is published (names from the valuation chart, no weights). The Little Champs and Kings of
+  Capital decks give partial or illustrative names: do not publish those as holdings. `pms/extract_marcellus.py`.
+- motilal-pms (vaibhav-agrawal): one-pagers with the whole portfolio. On 2 Dec 2026 only the January 2026 sheets
+  were reachable (www.motilaloswalmf.com/content/dam/motilal-mf/downloads/pms/leafletsbrochures/2026/jan/); the PMS
+  site redirects to www.motilaloswalamc.com, which is not allowed. `pms/extract_motilal-pms.py`.
+- Not done: alchemy, ask (no current firm-published sheet found; needs a look in a browser).
