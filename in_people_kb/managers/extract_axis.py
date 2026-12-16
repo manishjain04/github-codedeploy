@@ -10,7 +10,7 @@ norm = lambda s: re.sub(r'\s+', ' ', s).strip()
 # --- TOC: name + printed page, from pages whose text contains '.....'
 toc = []
 txt = ''
-for i in range(2, 8):
+for i in range(1, 8):  # Nov 2026: index starts on PDF page 2
     t = d[i].get_text()
     if 'I N D E X' in t or '......' in t or '……' in t:
         txt += '\n' + t
@@ -34,9 +34,19 @@ def ddmmyy(s):
     a, b, c = s.split('.'); return f'20{c}-{b}-{a}'
 ROW = re.compile(r'((?:Mr\.|Ms\.|Mrs\.|Dr\.)?\s*[A-Z][A-Za-z\.\' ]+?(?:\([^)]*\))?)\s+(\d{1,2})\s+Years?\s+(\d{2}\.\d{2}\.\d{2})')
 schemes = []; notes = []
+# Nov 2026: printed page numbers no longer equal PDF pages and the index has misprinted numbers, so pair the
+# index entries (in order) with the pages carrying a 'Managing Since' table (in order) and verify the name on the page.
+ms_pages = [i for i in range(len(d)) if re.search(r'Managing Since .*?(?:Minimum Investment|Please refer)', norm(d[i].get_text()))]
+paired = len(ms_pages) == len(toc)
+if not paired: notes.append(f'index entries {len(toc)} != manager-table pages {len(ms_pages)}: fell back to index page numbers')
+key = lambda x: re.sub(r'[^a-z0-9]', '', x.lower())
 for k, (name, pg) in enumerate(toc):
     end = toc[k+1][1] if k+1 < len(toc) else len(d) + 1
     rng = range(pg - 1, min(end - 1, len(d)))
+    if paired:
+        rng = range(ms_pages[k], ms_pages[k+1] if k+1 < len(toc) else min(ms_pages[k] + 3, len(d)))
+        if key(name) not in key(' '.join(d[i].get_text() for i in rng)):
+            notes.append(f'{name}: index name not found verbatim on pages {rng.start+1}-{rng.stop}')
     table = None; tpage = None; prose = {}
     for i in rng:
         t = norm(d[i].get_text())
@@ -66,8 +76,8 @@ for k, (name, pg) in enumerate(toc):
     if table and not mgrs: notes.append(f'{name}: table text unparsed: {table[:120]}')
     schemes.append({'scheme': name, 'page': tpage or pg, 'managers': mgrs})
 res = {'house': 'axis', 'amc': 'Axis Mutual Fund',
-       'source': {'kind': 'factsheet', 'url': url, 'month': month, 'as_on': f'{month}-31', 'file': pdf},
-       'extracted_on': '2026-11-30', 'blocked_hosts': [], 'schemes': schemes,
+       'source': {'kind': 'factsheet', 'url': url, 'month': month, 'as_on': f'{month}-{__import__("calendar").monthrange(int(month[:4]), int(month[5:]))[1]:02d}', 'file': pdf},
+       'extracted_on': str(datetime.date.today()), 'blocked_hosts': [], 'schemes': schemes,
        'notes': '; '.join(notes), 'spot_check': {}}
 json.dump(res, open(out, 'w'), indent=1, ensure_ascii=False)
 print(len(schemes), 'schemes;', sum(1 for s in schemes if not s['managers']), 'empty;', len({m['name'] for s in schemes for m in s['managers']}), 'managers')
