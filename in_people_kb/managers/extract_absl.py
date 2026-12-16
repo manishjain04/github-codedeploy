@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ABSL factsheet extractor. usage: extract_absl.py [factsheet.pdf]  (run with python3 -I -W ignore)"""
+"""ABSL factsheet extractor. usage: extract_absl.py [factsheet.pdf [out.json]]  (run with python3 -I -W ignore)"""
 import pymupdf, re, json, sys, datetime, os
 from datetime import datetime as DT
 KB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +74,6 @@ res = {"house": "absl", "amc": "Aditya Birla Sun Life Mutual Fund",
        "extracted_on": str(datetime.date.today()), "blocked_hosts": [], "schemes": out,
        "notes": "Factsheet file is named november-2026 but data is as on 31 Oct 2026 (pdf created 9 Nov 2026). Scheme names taken from the index (upper-cased there) and page = PDF page of the 'Fund Manager Details' box. " + "; ".join(problems),
        "spot_check": {}}
-json.dump(res, open(KB + "/managers/absl.json", "w"), indent=1, ensure_ascii=False)
+json.dump(res, open(sys.argv[2] if len(sys.argv) > 2 else KB + "/managers/absl.json", "w"), indent=1, ensure_ascii=False)
 print(len(idx), "index entries,", sum(1 for s in out if s["managers"]), "with managers,", len({m['name'] for s in out for m in s['managers']}), "distinct managers")
 for p in problems: print(p)

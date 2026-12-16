@@ -1,6 +1,9 @@
 import pymupdf, re, json, sys, os, glob
 K='/tmp/claude-0/-home-user-github-codedeploy/e1fe745a-69d0-5af6-ae95-41eb1467b62b/scratchpad/kb'
 FILES=[K+'/factsheets/sbi/all_oct.pdf', K+'/factsheets/sbi/passives_oct.pdf']
+OUT=K+'/managers/_sbi_raw.json'
+if len(sys.argv)>=3: FILES=sys.argv[1:3]   # usage: extract_sbi.py <all.pdf> <passives.pdf> [out_raw.json]
+if len(sys.argv)>=4: OUT=sys.argv[3]
 TITLE=re.compile(r'^(Mr|Ms|Mrs|Dr|Shri|Smt)\b\.?',re.I)
 MON={'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12}
 def since(s):
@@ -51,7 +54,7 @@ def parse(tab):
         sl[idx].append(s)
     mg=[]
     for n in names:
-        full=' '.join(n['t']).replace('*','').replace('#','').strip(); role=None
+        full=' '.join(n['t']).replace('*','').replace('#','').replace('^','').strip(); role=None
         m=re.search(r'\(([^)]*)\)?\s*$',full)
         if m: role=re.sub(r'\s+',' ',m.group(1)).strip(); full=full[:m.start()].strip()
         m=re.match(r'^(.*?)\s+-\s*(.+)$',full)
@@ -124,10 +127,10 @@ def build():
         r=passives(p)
         if not r: continue
         t,mg=r
-        fin.append({'scheme':t,'printed_title':t,'page':i+1,'file':'passives_oct.pdf','managers':[{k:m[k] for k in ('name','since','role')} for m in mg]})
+        fin.append({'scheme':t,'printed_title':t,'page':i+1,'file':os.path.basename(FILES[1]),'managers':[{k:m[k] for k in ('name','since','role')} for m in mg]})
     return fin,pr
 
 if __name__=='__main__':
     fin,pr=build()
-    json.dump({'res':fin,'problems':pr},open(K+'/managers/_sbi_raw.json','w'),indent=1)
+    json.dump({'res':fin,'problems':pr},open(OUT,'w'),indent=1)
     print(len(fin),'schemes',len(pr),'problems')

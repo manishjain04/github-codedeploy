@@ -45,9 +45,10 @@ def parse_pdf(path):
         k = len(pre) - 1
         while k >= 0 and not pre[k]: k -= 1
         name_lines = []
-        while k >= 0 and not re.match(r"^[-\d.,%()NA/ ]+$|^(Since inception|Benchmark|Returns|Compounded|Annualised|Returns \(%\))", pre[k]) and len(name_lines) < 3 and pre[k].lower() != "(as applicable)":
+        while k >= 0 and not re.match(r"^[-\d.,%()NA/ ]+$|^(Since inception|Benchmark|Returns|Compounded|Annualised|Returns \(%\)|Past Performance is not)", pre[k]) and len(name_lines) < 3 and pre[k].lower() != "(as applicable)":
             name_lines.insert(0, pre[k]); k -= 1
         scheme = re.sub(r"\s+", " ", " ".join(name_lines)).strip()
+        scheme = re.sub(r"\s*\(Formerly known as [^)]*\)\s*$", "", scheme)   # Nov 2026 layout prints the old name under the new one
         scheme = re.sub(r"(?<=\w)[£§$^@&¥¢*#]+$|(?<=[a-z])ß+$", "", scheme).strip()   # trailing footnote marks
         mg = []
         for n, s in zip(names, since + [None] * len(names)):
