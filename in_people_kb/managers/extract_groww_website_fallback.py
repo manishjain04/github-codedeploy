@@ -13,6 +13,10 @@ def get(slug):
         subprocess.run(['curl','-sL','-m','30','-A',UA,'-o',p,f'https://growwmf.in/mutual-funds/{slug}'])
     return open(p, errors='ignore').read()
 seen = {}; queue = ['groww-large-cap-fund-direct-growth','groww-nifty-50-etf','groww-bse-power-etf','groww-aggressive-hybrid-fund-direct-growth']
+# seeds: also every searchId on the home page (schemes not cross-linked from other scheme pages) and any slugs given on the command line
+hp = f'{kb}/factsheets/groww/home.html'
+if not os.path.exists(hp): subprocess.run(['curl','-sL','-m','30','-A',UA,'-o',hp,'https://growwmf.in/'])
+queue += sorted(set(re.findall(r'"searchId":"([a-z0-9-]+)"', open(hp, errors='ignore').read()))) + sys.argv[2:]
 bad = []
 while queue:
     s = queue.pop(0).strip()

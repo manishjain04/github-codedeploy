@@ -42,6 +42,20 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    profiles and photos are on the fund pages; SID/KIM sit on a storage host that is not allowed). No factsheet yet.
    Never get around a challenge, captcha or declaration; record it and keep last month's file.
    A scheme whose printed name does not match AMFI's can carry `"amfi_name": "<exact AMFI name>"` in its entry.
+   Notes from the December 2026 run (November factsheets):
+   - `fetch_inputs.py` takes the most recently uploaded extract per house, not the newest month folder (old website
+     stubs sit in later folders).
+   - Agents write to `WORK/managers_new/`; a file is copied into `WORK/managers/` only after its spot-check passes.
+     Where a new document prints start dates to the month only (dsp, hsbc) and the month agrees, the full date from
+     the previous accepted file is kept.
+   - Not out by the 16th: nippon, mirae, tata (listing page), quantum, monarch, choice, iti; dsp and hsbc were one
+     month behind. A second pass late in the month would pick these up.
+   - Layouts changed at axis, icici-pru, dsp, hsbc, invesco, bandhan (extractors updated). helios: PDF under
+     /wp-content/uploads/ when the digital page is not up. dsp: list moved to /insights-and-downloads/.
+   - uti: factsheet files are on a cloudfront host that is not allowed; the website API (`extract_uti.py`) gives
+     managers but not all dates. sundaram: the Downloads page now asks for a US/Canada residency declaration - not
+     clicked; the owner supplies the PDF. carnelian: Vercel bot checkpoint. angel-one and groww factsheet hosts
+     (cms.angelonemf.com, assets-netstorage.growwmf.in) are refused; website fallbacks compare managers only.
 3a. Biography recheck. Every manager biography carries `bio_recheck {needed, basis, checked_against}` (see schema.md).
    After a house's fund document is refreshed in step 3, list the people at that house with `needed: true` (the
    register index row has `bio_recheck: true`) and whose `checked_against` is older than the new document's month.

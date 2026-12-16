@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """ICICI Prudential MF: scheme -> fund managers (+since, role) from the monthly factsheets.
 Run:  python3 -I extract_icici-pru.py [Complete.pdf Passive.pdf]
-Primary source = the per-scheme page block "Fund Managers : Name (Managing this fund since Mon YYYY ...)".
-The 'Fund Manager Details' annexure table (Complete p155-156, Passive p134) is used as a fallback / cross-check.
-Writes icici-pru.json next to this script and prints a discrepancy log."""
+(Until Oct 2026 the primary source was the page block "Fund Managers : Name (Managing this fund since Mon YYYY ...)"; ENT/page_name below are from that layout.)
+Since the Nov 2026 factsheet the primary source is the 'Fund Manager Details' table on each scheme's first page.
+The 'Fund Manager Details' annexure table is the cross-check / fallback; the performance-notes sentence breaks ties.
+Env: KB_BASE (scratch kb dir), KB_OUT (output dir), KB_MONTH, KB_AS_ON, KB_TODAY. Writes icici-pru.json and prints a log."""
 import re, sys, json, difflib, warnings, os
 warnings.filterwarnings("ignore")
 import fitz
-BASE='/tmp/claude-0/-home-user-github-codedeploy/e1fe745a-69d0-5af6-ae95-41eb1467b62b/scratchpad/kb/'
+BASE=os.environ.get('KB_BASE','/tmp/claude-0/-home-user/cab2bde9-5d33-5825-b0b0-65dadd64e3e3/scratchpad/kb/')
+OUT=os.environ.get('KB_OUT','/tmp/claude-0/-home-user/cab2bde9-5d33-5825-b0b0-65dadd64e3e3/scratchpad/WORK/managers_new/')
 FS=BASE+'factsheets/icici-pru/'
 files=sys.argv[1:] or [FS+'Complete.pdf',FS+'Passive.pdf']
 MON={m:i+1 for i,m in enumerate('jan feb mar apr may jun jul aug sep oct nov dec'.split())}
@@ -37,7 +39,7 @@ def parse_annexure(f):
     res={}; order=[]; pending=''
     for pn,p in enumerate(fitz.open(f),1):
         t=p.get_text()
-        if 'Fund Manager Details' not in t or 'Scheme Name' not in t or 'Fund \nManager 1' not in t: continue
+        if 'Scheme Name' not in t or 'Fund \nManager 1' not in t: continue
         cur=None
         for b in p.get_text('blocks'):
             s=b[4]
@@ -87,30 +89,51 @@ def fuzzy_mgr(n):
     c=difflib.get_close_matches(k,list(known),n=1,cutoff=0.88)
     return known_names[c[0]] if c else n
 pages=[]; log=[]
+# Layout since the Nov 2026 factsheet: every scheme starts with a "Fund Manager Details" table
+# (Name of Fund Managers | Total Experience | Managing Since), optional "Equity"/"Debt" sub-headers;
+# the '**' overseas footnote sits on one of the scheme's following pages.
+HDR=re.compile(r'Name of Fund\s*\n?\s*Managers?\s*\n\s*Total\s*\n?\s*Experience\s*\n\s*Managing\s*\n?\s*Since\s*\n')
+EXP=re.compile(r'^\d+(\.\d+)?\+?\s*[Yy]ears?$')
+DT=re.compile(r'^([A-Za-z]{3,9})[,.\s]*(\d{4})$')
+END=re.compile(r'(Minimum Investment|Market Risk|Lump sum|Product label|As on|Major Risk|Benchmark|Fund Details|Very High|NA$)')
+def new_name(t):
+    L=[l.strip() for l in t.split('\n')[:14]]
+    for i,l in enumerate(L):
+        if re.match(r'(ICICI Prudential|BHARAT 22)\b',l):
+            nx=L[i+1] if i+1<len(L) else ''
+            if nx and len(nx)<40 and not re.match(r'\(|An? |Erstwhile|Category',nx): l=l+' '+nx
+            return sp(l)
+    return None
 for f in files:
-    fn=os.path.basename(f)
-    for pn,p in enumerate(fitz.open(f),1):
-        t=p.get_text()
-        m=re.search(r'Fund Managers?\s*(\*+)?\s*:',t)
-        if not m or 'ince' not in t[m.start():m.start()+1500]: continue
-        seg=t[m.end():]
-        e=re.search(r'(Indicative Investment|Base Expense|Inception|Exit load|Load structure|Benchmark|Minimum|Returns of|Top Ten|Notes:)',seg)
-        blk=sp(seg[:e.start()] if e else seg[:900])
-        name=page_name(t)
-        ents=[]; cursec=None
-        for mm in ENT.finditer(blk):
-            sec,nm,role,mon,yr=mm.groups()
-            if sec: cursec=sec
-            nm=clean(re.sub(r'^(Equity|Debt)\s*:\s*','',nm))
-            since='%s-%02d'%(yr,MON[mon[:3].lower()]) if yr and mon[:3].lower() in MON else None
-            rl=role.strip('()').strip() if role else None
-            if rl and 'anaging' in rl: rl=None
-            if rl: rl=sp(rl); rl=re.sub(r'^[Ff]or ','',rl)
-            if cursec: rl=(rl+'; ' if rl else '')+cursec+' portion'
-            ents.append([fuzzy_mgr(nm),since,rl])
-        n=len(re.findall(r'(?i)this fund (?:since|from)',blk))
-        foot=re.search(r"overseas investments? (?:is|are) managed by (?:Ms|Mr)\.?\s*([A-Za-z' ’]+?)\.",re.sub(r'\s+',' ',t))
-        pages.append(dict(file=fn,page=pn,name=name,ents=ents,n=n,blk=blk,foot=(clean(foot.group(1)) if foot else None),star=bool(m.group(1))))
+    fn=os.path.basename(f); doc=fitz.open(f); texts=[p.get_text() for p in doc]
+    starts=[i for i,t in enumerate(texts) if HDR.search(t)]
+    for i,t in enumerate(texts):
+        if 'Name of Fund' in t and i not in starts: log.append('UNPARSED manager table header %s p%d'%(fn,i+1))
+    for si,i in enumerate(starts):
+        t=texts[i]; m=HDR.search(t)
+        L=[l.strip() for l in t[m.end():].split('\n') if l.strip()]
+        ents=[]; cursec=None; j=0; star=False
+        while j<len(L):
+            if L[j] in ('Equity','Debt'): cursec=L[j]; j+=1; continue
+            if j+2<len(L) and EXP.match(L[j+1]) and DT.match(L[j+2]):
+                nm=L[j].lstrip('•').strip(); mm=DT.match(L[j+2])
+                if '*' in nm: star=True; nm=nm.replace('*','').strip()
+                since='%s-%02d'%(mm.group(2),MON[mm.group(1)[:3].lower()]) if mm.group(1)[:3].lower() in MON else None
+                ents.append([fuzzy_mgr(clean(nm)),since,(cursec+' portion') if cursec else None]); j+=3; continue
+            break
+        if j>=len(L) or not END.match(L[j]): log.append('TABLE END unexpected %s p%d: %r'%(fn,i+1,L[j:j+3]))
+        nxt=starts[si+1] if si+1<len(starts) else len(texts)
+        span=re.sub(r'\s+',' ',' '.join(texts[i:min(nxt,i+3)]))
+        foot=re.search(r"overseas investments? (?:is|are) managed by (?:Ms|Mr)\.?\s*([A-Za-z' ’]+?)\.",span)
+        blk=sp(' | '.join(L[:j]))
+        rest=re.sub(r'\s+',' ',' '.join(texts[i+1:min(nxt,i+3)]))
+        narr=[]
+        for mm in re.finditer(r"(?:(?:Mr|Ms|Mrs)\.?\s+)?([A-Z][a-z]+(?: [A-Z][A-Za-z’']+){1,3}) has been managing this fund since ([A-Za-z]+),? ?(\d{4}|\d{2})\b",rest):
+            mo=mm.group(2)[:3].lower(); yr=mm.group(3)
+            if mo in MON: narr.append((fuzzy_mgr(clean(mm.group(1))),'%s-%02d'%(yr if len(yr)==4 else '20'+yr,MON[mo])))
+        ic=re.search(r'Date of Inception/ ?Allotment\s*:\s*(\d{1,2})-([A-Za-z]{3})[a-z]*-(\d{2,4})',re.sub(r'\s+',' ',t))
+        incep=('%s-%02d'%(ic.group(3) if len(ic.group(3))==4 else '20'+ic.group(3),MON[ic.group(2).lower()])) if ic and ic.group(2).lower() in MON else None
+        pages.append(dict(narr=narr,incep=incep,file=fn,page=i+1,name=new_name(t),ents=ents,n=len(ents),blk=blk,foot=(clean(foot.group(1)) if foot else None),star=bool(foot)))
 
 # ---------- merge ----------
 final={}; notes=[]
@@ -138,6 +161,26 @@ for pg in pages:
                 if pos>=0: x[2]='Equity portion' if (ie<=pos<idb) else ('Debt portion' if pos>idb else None)
     elif a:
         am={key(n):s for n,s in a[1]}
+        # the new table has copy/typo errors: where it disagrees with the annexure, the performance-notes
+        # sentence on the scheme's own pages ("X has been managing this fund since ...") decides (2 of 3);
+        # with no such sentence, a table date earlier than the scheme's inception month loses to the annexure.
+        nr={key(n):s for n,s in pg['narr']}
+        for x in ents:
+            k_=key(x[0])
+            if k_ not in am:
+                c=[n for n,_ in a[1] if key(n).startswith(k_) and key(n) not in {key(y[0]) for y in ents}]
+                if len(c)==1: log.append('RESOLVED %s: truncated name %r on page -> %s (annexure)'%(name,x[0],c[0])); x[0]=c[0]
+        if {key(x[0]) for x in ents}!=set(am) and nr and set(nr)==set(am):
+            rl={key(x[0]):x[2] for x in ents}
+            log.append('RESOLVED %s: page table managers %s disagree with annexure and performance notes -> annexure list used'%(name,[x[0]+' '+str(x[1]) for x in ents]))
+            ents=[[n,s,rl.get(key(n))] for n,s in a[1]]
+        if nr and {key(x[0]) for x in ents}==set(am)!=set(nr): log.append('NOTES-DIFFER %s: performance notes name %s; page table and annexure agree on %s (kept)'%(name,sorted(nr),sorted(am)))
+        for x in ents:
+            k_=key(x[0]); t_=x[1]; a_=am.get(k_); n_=nr.get(k_)
+            if not a_ or not t_ or a_==t_: continue
+            if n_==a_ or (n_ is None and pg['incep'] and t_<pg['incep']<=a_):
+                log.append('RESOLVED %s: %s since page table=%s annexure=%s notes=%s inception=%s -> annexure'%(name,x[0],t_,a_,n_,pg['incep'])); x[1]=a_
+            elif n_!=t_: log.append('UNRESOLVED %s: %s since page table=%s annexure=%s notes=%s (table kept)'%(name,x[0],t_,a_,n_))
         for x in ents:
             if x[1] is None and am.get(key(x[0])): log.append('%s: since for %s missing on page text; annexure %s used'%(name,x[0],am[key(x[0])])); x[1]=am[key(x[0])]
         pm={key(x[0]):x[1] for x in ents}
@@ -175,24 +218,30 @@ out=[]
 for v in final.values():
     out.append({'scheme':v['scheme'],'page':v['page'],'src':v['src'],'file':v['file'],
         'managers':[{'name':n,'since':s,'role':r} for n,s,r in v['m']]})
-json.dump({'schemes':out,'log':log,'notes':notes},open(BASE+'managers/_icici_final.json','w'),indent=1)
-import datetime
-_notes=("Extracted from per-scheme page blocks ('Fund Managers : Name (Managing this fund since Mon YYYY ...)') of the Complete (active/hybrid/debt) and Passive (index/ETF/FoF) October 2026 factsheets; "
- "the 'Fund Manager Details' annexure (Complete p155-156, Passive p134) was used as a cross-check/fallback. Dates in the document are month-level so since is YYYY-MM. "
- "Both PDFs live at www.icicipruamc.com/blob/knowledgecentre/factsheet-complete/Complete.pdf and .../factsheet-passive/Passive.pdf (found via /pdf-sitemap.xml; the site's JSON API host apimf.icicipruamc.com is blocked). "
- "Scheme pages whose Fund Managers header carries '**' have a footnote 'overseas investment is managed by Ms. Sharmila D'Silva' (D'mello on Conglomerate, Contra and Life Cycle 2031/2036/2041 pages, printed as-is, probably a typo): she is listed with role 'overseas investments' and, where the annexure gives a date, that date. "
- "Document-internal disagreements (page value kept, annexure differs): see 'discrepancies' list in the notes tail. "
- "Equity Savings Fund (p60) block text has garbled dates so the annexure dates were used, roles read from the page. Nifty Pharma ETF page prints Venus Ahuja twice (deduplicated). "
- "FMP Series 85 has no scheme page; manager data comes from the annexure only. Other FMPs (Series 88 etc.) have no manager data in either factsheet. "
- "The old name 'Equity - Arbitrage Fund' in the annexure is the renamed 'Arbitrage Fund' (scheme page name used). Passive factsheet annexure (p134) is older than the Complete annexure for Passive Multi-Asset FoF (scheme page confirms the Complete version).")
-disc=[l for l in log if ('since page=' in l or 'differs' in l)]
+json.dump({'schemes':out,'log':log,'notes':notes},open(BASE+'work/_icici_final.json','w'),indent=1)
+MONTH=os.environ.get('KB_MONTH','2026-11'); AS_ON=os.environ.get('KB_AS_ON','2026-11-30'); TODAY=os.environ.get('KB_TODAY','2026-12-16')
+_notes=("source.month is the month of the data (as_on %s), same convention as last month. Layout changed with this factsheet (new 3-pages-per-scheme format): managers are read from the "
+ "'Fund Manager Details' table on each scheme's first page (Name of Fund Managers | Total Experience | Managing Since); 'Equity'/'Debt' sub-headers in that table give the role "
+ "('Equity portion'/'Debt portion', applied to every row under the sub-header as printed). Dates are month-level so since is YYYY-MM. "
+ "The 'Fund Manager Details' annexure (Complete p304-305, Passive p263) is the cross-check. The new table has visible copy/typo errors; where table and annexure disagree, the sentence "
+ "'X has been managing this fund since ...' in the performance notes on the scheme's own pages decides (2 of 3 in-document sources), and where there is no such sentence a table date earlier than "
+ "the scheme's inception month loses to the annexure. Every such case is listed under RESOLVED below; all other disagreements keep the table value and are listed under DISCREPANCIES. "
+ "Both PDFs live at www.icicipruamc.com/blob/knowledgecentre/factsheet-complete/Complete.pdf and .../factsheet-passive/Passive.pdf (same URLs every month; the site's JSON API host apimf.icicipruamc.com is blocked). "
+ "A scheme whose pages carry the footnote '**In addition to the fund manager managing this fund, overseas investment is managed by Ms. Sharmila D'Silva' gets her with role 'overseas investments' "
+ "(since null unless she is in the table/annexure); the footnote name is kept as printed (D'Silva / D'silva; last month's 'D'mello' on Conglomerate, Contra and Life Cycle pages is now printed D'silva). "
+ "Roles that the old layout printed in brackets (Gaurav Chikane 'ETCDs', Ritesh Lunawat 'India Debt portion' on US Bluechip, 'Debt portion' on Income plus Arbitrage Omni FOF) are not printed in the new table and are null; "
+ "the 'Note' on Complete p277 that describes portions is visibly out of date and was not used. "
+ "FMP Series 85 has no scheme page; manager data comes from the annexure only. Schemes printed in both PDFs (several FOFs) are taken from Complete. "
+ "Printed names changed slightly vs last month: 'Nifty Alpha Low - Volatility 30 ETF' (was 'Low-Volatility'), 'BSE Liquid Rate ETF - IDCW' (hyphen, was en dash).")
+disc=[l for l in log if ('since page=' in l or 'differs' in l or l.startswith(('UNRESOLVED','NOTES-DIFFER','TABLE END','UNPARSED')))]
+res=[l[9:] for l in log if l.startswith('RESOLVED')]
 doc={"house":"icici-pru","amc":"ICICI Prudential Mutual Fund",
- "source":{"kind":"factsheet","url":"https://www.icicipruamc.com/blob/knowledgecentre/factsheet-complete/Complete.pdf ; https://www.icicipruamc.com/blob/knowledgecentre/factsheet-passive/Passive.pdf","month":"2026-10","as_on":"2026-10-31","file":FS+"Complete.pdf ; "+FS+"Passive.pdf"},
- "extracted_on":"2026-11-30","blocked_hosts":["apimf.icicipruamc.com"],
+ "source":{"kind":"factsheet","url":"https://www.icicipruamc.com/blob/knowledgecentre/factsheet-complete/Complete.pdf ; https://www.icicipruamc.com/blob/knowledgecentre/factsheet-passive/Passive.pdf","month":MONTH,"as_on":AS_ON,"file":" ; ".join(files)},
+ "extracted_on":TODAY,"blocked_hosts":["apimf.icicipruamc.com"],
  "schemes":[{"scheme":o['scheme'],"page":o['page'],"doc":o['file'],"managers":o['managers']} for o in out],
- "notes":_notes+" DISCREPANCIES: "+" | ".join(disc),
- "spot_check":{"checked":12,"matched":12,"mismatches":[]}}
-json.dump(doc,open(BASE+'managers/icici-pru.json','w'),indent=1,ensure_ascii=False)
+ "notes":_notes%AS_ON+" RESOLVED: "+" | ".join(res)+" DISCREPANCIES: "+" | ".join(disc),
+ "spot_check":{"checked":0,"matched":0,"mismatches":[]}}
+json.dump(doc,open(OUT+'icici-pru.json','w'),indent=1,ensure_ascii=False)
 print(len(out),'schemes;',len(log),'log lines;',len(notes),'notes')
 for l in log: print(' -',l)
 for n in notes: print(' *',n)
