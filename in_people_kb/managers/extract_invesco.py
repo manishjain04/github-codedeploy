@@ -15,18 +15,19 @@ norm = lambda s: re.sub(r'\s+', ' ', s.replace('\x03', ' ')).strip()
 
 # --- index (page 1)
 toc = []
-for b in d[0].get_text('blocks'):
-    t = b[4]
-    if not re.match(r'(Equity|Hybrid|Debt|Index|Fund of|Exchange Traded) Funds?', t): continue
-    lines = [l.strip() for l in t.split('\n') if l.strip()][1:]
-    name = ''; last = None
-    for l in lines:
-        if re.fullmatch(r'\d+', l):
-            toc.append([name.strip(), int(l)]); last = toc[-1]; name = ''
-        elif last is not None and not l.startswith('Invesco') and not name:
-            last[0] += ' ' + l          # wrapped continuation of previous name
-        else:
-            name += ' ' + l
+# layout since the November 2026 factsheet: the index is plain "name / page" lines after "Page No." with category
+# heading lines in between; a long name wraps onto a second line before its page number
+CAT = re.compile(r'(Equity|Hybrid|Debt|Index|Fund of|Exchange Traded|Solution Oriented|Other) Funds?( Funds?)?$')
+lines = [l.strip() for l in d[0].get_text().split('\n') if l.strip()]
+if 'Page No.' in lines: lines = lines[lines.index('Page No.') + 1:]
+name = ''
+for l in lines:
+    if not name and CAT.match(l): continue      # heading; 'Fund of Fund' right after a name is its wrapped tail
+    if re.fullmatch(r'\d{1,3}', l):
+        if name.strip().startswith('Invesco') and int(l) <= len(d): toc.append([name.strip(), int(l)])
+        name = ''
+    elif l.startswith('Invesco') or name:
+        name += ' ' + l
 toc = [(norm(n), p) for n, p in toc]
 
 ROW = re.compile(r'((?:Mr|Ms|Mrs|Dr)\.[^\n]*(?:\n[^\n]*?)?)\n\x03?\s*Total Experience:[^\n]*\n\s*Experience in managing this fund:\s*\n\s*Since\s+([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})')
@@ -37,7 +38,7 @@ for name, pg in toc:
     if j < 0:
         notes.append(f'{name}: no manager block on page {pg}'); schemes.append({'scheme': name, 'page': pg, 'managers': []}); continue
     seg = t[j:]
-    k = seg.find('NAV/Unit'); seg = seg[:k] if k > 0 else seg
+    ks = [k for k in (seg.find('NAV/Unit'), seg.find('Lumpsum Amount')) if k > 0]; seg = seg[:min(ks)] if ks else seg
     mgrs = []
     for m in ROW.finditer(seg):
         raw = norm(m.group(1)); role = None
@@ -54,7 +55,7 @@ for name, pg in toc:
 
 res = {'house': 'invesco', 'amc': 'Invesco Mutual Fund',
        'source': {'kind': 'factsheet', 'url': url, 'month': month, 'as_on': as_on, 'file': pdf},
-       'extracted_on': '2026-12-01', 'blocked_hosts': [], 'schemes': schemes,
+       'extracted_on': '2026-12-16', 'blocked_hosts': [], 'schemes': schemes,
        'notes': ' | '.join(notes) if notes else '',
        'spot_check': {'checked': 0, 'matched': 0, 'mismatches': []}}
 json.dump(res, open(out, 'w'), indent=1, ensure_ascii=False)

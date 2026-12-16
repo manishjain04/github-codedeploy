@@ -1,8 +1,9 @@
 import json,subprocess,sys,re,pymupdf
-K='/tmp/claude-0/-home-user-github-codedeploy/e1fe745a-69d0-5af6-ae95-41eb1467b62b/scratchpad/kb'
-pdf=K+'/factsheets/franklin/Factsheet-as-on-October-30-2026_web.pdf'
-tmp=K+'/managers/_fr_raw.json'
-subprocess.run(['python3','-I',K+'/managers/extract_franklin.py',pdf,tmp],check=True)
+# usage: python3 build_franklin_json.py <factsheet.pdf> <url> <as_on YYYY-MM-DD> <out.json>   (runs extract_franklin.py next to it)
+import os
+pdf,url,as_on,outp=sys.argv[1:5]
+tmp=outp+'._raw.json'
+subprocess.run(['python3','-I',os.path.join(os.path.dirname(os.path.abspath(__file__)),'extract_franklin.py'),pdf,tmp],check=True)
 raw=json.load(open(tmp))
 schemes=[];fn=[]
 for s in raw:
@@ -28,14 +29,13 @@ for s in sample:
     if exp==got and names_ok: ok+=1
     else: mis.append(s['scheme'])
 print('spot',chk,ok,mis)
-note=("Source is the 'Factsheet as on October 30, 2026' (164 pp, published 2026-11-27) listed under Downloads (literature API type=download, id FUND-FACTSHEETS); "
- "file served from the allowed host at /download/en-in/fund-factsheets/156ab331-.../Factsheet-as-on-October-30-2026_web.pdf. "
- "The 38 schemes are those with a 'Fund Details' page (contents pp.17-132: 17 equity/overseas/index, 12 debt, 9 hybrid/solution/FoF). "
- "'since' is the date printed next to each manager ('Since <date>' or 'w.e.f. <date>'). Sandeep Manam is listed on most schemes only for foreign securities (role field). "
+note=("Source is the monthly factsheet PDF listed under Downloads (API /api/literature/v1/responseLitJson?type=download&id=FUND-FACTSHEETS; file under /download + literatureHref on the same host). "
+ "Schemes are those with a 'Fund Details' page. 'since' is the date printed next to each manager ('Since <date>' or 'w.e.f. <date>'). Sandeep Manam is listed on most schemes only for foreign securities (role field). "
  "Franklin U.S. Opportunities Equity Active Fund of Funds also lists Grant Bowers and Sara Araghi, who manage the underlying Luxembourg fund; no date printed (since null). "
- "Footnotes: "+' | '.join(fn)+". Not covered: SIF (specialised investment fund) and wind-up/segregated schemes are in separate documents not found among the listed factsheet files; no Nov 2026 factsheet is out yet. "
- "Contents page lists Franklin India Corporate Bond Fund on p.97, whose page header is a product-label page, so the name was taken from the contents.")
-j={"house":"franklin","amc":"Franklin Templeton Mutual Fund","source":{"kind":"factsheet","url":"https://www.franklintempletonindia.com/download/en-in/fund-factsheets/156ab331-0352-408b-80e6-6bdde7b3c297/Factsheet-as-on-October-30-2026_web.pdf","month":"2026-10","as_on":"2026-10-30","file":pdf},
- "extracted_on":"2026-12-01","blocked_hosts":[],"schemes":schemes,"notes":note,"spot_check":{"checked":chk,"matched":ok,"mismatches":mis}}
-json.dump(j,open(K+'/managers/franklin.json','w'),indent=1,ensure_ascii=False)
+ "Footnotes: "+' | '.join(fn)+". Not covered: SIF (specialised investment fund) and wind-up/segregated schemes are in separate documents. "
+ "Where a scheme's page header is a product-label page (Franklin India Corporate Bond Fund), the name is taken from the contents.")
+j={"house":"franklin","amc":"Franklin Templeton Mutual Fund","source":{"kind":"factsheet","url":url,"month":as_on[:7],"as_on":as_on,"file":pdf},
+ "extracted_on":"2026-12-16","blocked_hosts":[],"schemes":schemes,"notes":note,"spot_check":{"checked":chk,"matched":ok,"mismatches":mis}}
+os.remove(tmp)
+json.dump(j,open(outp,'w'),indent=1,ensure_ascii=False)
 print(len(schemes),len({m['name'] for s in schemes for m in s['managers']}))
