@@ -121,9 +121,9 @@ A strategy whose sheet names a manager who is not the firm's person in the regis
 - ask (sandip-bansal, george-heber-joseph): www.askfinancials.com/ask-investment-managers/our-portfolios; the list
   and file names come from content.askfinancials.com/api/ask-investment-portfolios?sort=Sequence:asc&populate=deep,3
   and the PDFs from content.askfinancials.com/uploads/. Seven of thirteen portfolios have a factsheet with top 10
-  and weights (month printed, no day); the other six have only a presentation. , then
+  and weights (month printed, no day); the other six have only a presentation. `pms/extract_ask.py PDFDIR OUT`, then
   split the firm file by the manager each sheet names (one firm file and one d7_pms_ask-<slug>.json per person),
-  and leave  out (the sheet prints only an over/underweight chart).
+  and leave `sectors` out (the sheet prints only an over/underweight chart).
 - alchemy (hiren-ved): www.alchemycapital.com/investment-strategies/ lists eight PMS strategies; each page under
   /portfolio-management-services/<slug> links a factsheet and a presentation PDF under /media/<id>/<name>-<mon><yy>.pdf
   (the ids change each month: read them from the page). Top 10 with weights. `pms/extract_alchemy.py PDFDIR OUT`;
