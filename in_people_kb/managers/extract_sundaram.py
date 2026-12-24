@@ -18,7 +18,8 @@ for i, p in enumerate(d):
     # scheme name: lines from the last 'Sundaram' line before 'Type Of Scheme'
     pre = t[:t.index('Type Of Scheme')].rstrip().split('\n')
     k = len(pre) - 1
-    while k >= 0 and not pre[k].startswith('Sundaram'): k -= 1
+    # renamed schemes wrap as "X Fund (Formerly" / "Sundaram Y Fund)": go up until the brackets balance
+    while k >= 0 and not (pre[k].startswith('Sundaram') and ' '.join(pre[k:]).count('(') == ' '.join(pre[k:]).count(')')): k -= 1
     name = re.sub(r'\s+', ' ', ' '.join(pre[k:])).strip()
     m = re.search(r'Name of Fund Managers?:(.*?)Total Experience:(.*?)Managing Since:(.*)$', blk, re.S)
     if not m: notes.append(f'{name} p{i+1}: manager block not parsed'); schemes.append({'scheme':name,'page':i+1,'managers':[]}); continue

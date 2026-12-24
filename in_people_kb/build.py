@@ -758,13 +758,15 @@ def photos(people, cache_dir, run):
             p.pop("photo", None)
             continue
         raw, meta = os.path.join(cache_dir, slug + ".bin"), os.path.join(cache_dir, slug + ".json")
-        if not (os.path.exists(raw) and os.path.exists(meta) and json.load(open(meta)).get("url") == ph["url"]):
+        cached = json.load(open(meta)) if os.path.exists(raw) and os.path.exists(meta) else {}
+        # A refusal for going too fast (429) is not an answer about the photo: never keep it, ask again next run.
+        if not (cached.get("url") == ph["url"] and cached.get("code") != "429"):
             # Wikimedia asks automated clients to say what they are; a browser string gets a 429 there.
             agent = ("FOW-research-bot/1.0 (knowledge base build)" if "wikimedia.org" in ph["url"] else
                      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
             if "wikimedia.org" in ph["url"]:
                 import time
-                time.sleep(3)
+                time.sleep(35)                                       # upload.wikimedia.org refuses this address at a faster pace
             r = subprocess.run(["curl", "-sL", "--max-time", "40", "-A", agent, "-o", raw, "-w", "%{http_code}\t%{content_type}", ph["url"]],
                                capture_output=True, text=True)
             code, _, ctype = (r.stdout or "000\t").partition("\t")

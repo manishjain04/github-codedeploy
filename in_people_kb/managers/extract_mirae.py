@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mirae Asset MF factsheets (active + passive PDFs) -> managers json.
 Usage: extract_mirae.py out.json month(YYYY-MM) as_on(YYYY-MM-DD) active.pdf active_url passive.pdf passive_url
-Scheme pages = pages containing 'Fund Managers:'; names come from the index (matched by order)."""
+Scheme pages = pages containing 'Fund Managers:'; names come from each page's title, spelled as in the index."""
 import sys, re, json
 import pymupdf as fitz
 out, month, as_on, apdf, aurl, ppdf, purl = sys.argv[1:8]
@@ -26,9 +26,21 @@ for pdf, url in ((apdf, aurl), (ppdf, purl)):
     pages = [i for i, p in enumerate(d) if 'Fund Managers:' in p.get_text()]
     if len(names) != len(pages):
         notes.append(f'{pdf}: index has {len(names)} schemes but {len(pages)} scheme pages; matched by order may be wrong')
-    for nm, i in zip(names, pages):
+    # name each page by its own printed title (large type at the top): page order need not follow index order
+    key = lambda x: re.sub(r'[^a-z0-9]', '', x.lower().replace('&', 'and'))
+    index = {key(clean(n)[0]): clean(n) for n in names}
+    used = set()
+    for i in pages:
         t = d[i].get_text()
-        name, former = clean(nm)
+        title = ' '.join(sp['text'] for b in d[i].get_text('dict')['blocks'] for l in b.get('lines', []) for sp in l['spans']
+                         if sp['bbox'][1] < 60 and sp['size'] > 12)
+        title = re.sub(r'\s+', ' ', title).strip()
+        k = key(clean(title)[0])
+        if k in index:
+            name, former = index[k]; used.add(k)
+        else:
+            name, former = title, None
+            notes.append(f'p{i+1} of {pdf.split("/")[-1]}: page title {title!r} not found in the index')
         m = re.search(r'Fund Managers:(.*?)(?:Lump sum|Market Maker|Minimum Investment)', t, re.S)
         blk = re.sub(r'\s+', ' ', m.group(1)) if m else ''
         ia = re.search(r'Allotment:\s*\n\s*(\d+\w*\s+\w+\.?,?\s+\d{4})', t)
@@ -47,10 +59,12 @@ for pdf, url in ((apdf, aurl), (ppdf, purl)):
         s = {'scheme': name, 'page': i + 1, 'source_file': pdf.split('/')[-1], 'managers': mgrs}
         if former: s['former_name_note'] = former
         schemes.append(s)
+    for k in set(index) - used:
+        notes.append(f'{pdf.split("/")[-1]}: in the index but no page title matched: {index[k][0]}')
 res = {'house': 'mirae', 'amc': 'Mirae Asset Mutual Fund',
        'source': {'kind': 'factsheet', 'url': aurl, 'month': month, 'as_on': as_on, 'file': apdf,
                   'also': {'url': purl, 'file': ppdf}},
-       'extracted_on': '2026-11-30', 'blocked_hosts': [], 'schemes': schemes,
+       'extracted_on': '2026-12-25', 'blocked_hosts': [], 'schemes': schemes,
        'notes': '; '.join(notes), 'spot_check': {}}
 json.dump(res, open(out, 'w'), indent=1, ensure_ascii=False)
 print(len(schemes), 'schemes;', len(allm), 'managers;', sum(1 for s in schemes if not s['managers']), 'empty')

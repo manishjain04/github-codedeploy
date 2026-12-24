@@ -48,13 +48,21 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
    - Agents write to `WORK/managers_new/`; a file is copied into `WORK/managers/` only after its spot-check passes.
      Where a new document prints start dates to the month only (dsp, hsbc) and the month agrees, the full date from
      the previous accepted file is kept.
+   - Second pass on 25 Dec 2026 (owner asked): nippon, mirae, quantum, choice, iti, dsp, hsbc, sundaram refreshed to
+     30 Nov data; tata and monarch still had only October. quantum: several pages have no text layer, read by eye
+     into a hand.json (third argument of extract_quantum.py). mirae: scheme names now come from each scheme's own
+     page (the passive file's page order stopped following its index). nippon: handles "till <date>" / "w.e.f".
    - Not out by the 16th: nippon, mirae, tata (listing page), quantum, monarch, choice, iti; dsp and hsbc were one
      month behind. A second pass late in the month would pick these up.
    - Layouts changed at axis, icici-pru, dsp, hsbc, invesco, bandhan (extractors updated). helios: PDF under
      /wp-content/uploads/ when the digital page is not up. dsp: list moved to /insights-and-downloads/.
    - uti: factsheet files are on a cloudfront host that is not allowed; the website API (`extract_uti.py`) gives
-     managers but not all dates. sundaram: the Downloads page now asks for a US/Canada residency declaration - not
-     clicked; the owner supplies the PDF. carnelian: Vercel bot checkpoint. angel-one and groww factsheet hosts
+     managers but not all dates. sundaram: www.sundarammutual.com/Downloads asks the
+     visitor to confirm they are not a US person / resident of Canada. The owner (an Indian resident) authorised on
+     25 Dec 2026 answering that one prompt on his behalf ("I AM NOT A US PERSON/ RESIDENT OF CANADA"), and closing
+     the optional "Submit your contact details" pop-up with its X, entering nothing. Then Factsheets > Select date >
+     the month of publication (data month + 1) > view gives the PDF. Anything else that gates the file: stop.
+     carnelian: Vercel bot checkpoint. angel-one and groww factsheet hosts
      (cms.angelonemf.com, assets-netstorage.growwmf.in) are refused; website fallbacks compare managers only.
 3a. Biography recheck. Every manager biography carries `bio_recheck {needed, basis, checked_against}` (see schema.md).
    After a house's fund document is refreshed in step 3, list the people at that house with `needed: true` (the
@@ -66,6 +74,8 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
 3b. New managers. The rebuild makes a `factsheet_only` entry for anyone a factsheet names who has no biography.
    For those, write short bios following `in_people_kb/managers/BIOS_BRIEF.md` (worklist = the `factsheet_only`
    rows of `gold/in/people/index.json`) and save them as `WORK/raw/bios_<house>_<yyyymm>.json`.
+3c. PMS strategy holdings for ambit, emkay, marcellus, motilal-pms, alchemy and ask: see "PMS strategy holdings" below.
+
 4. Rebuild and upload:
    `python3 in_people_kb/build.py --raw WORK/raw --verify WORK/verify --managers WORK/managers --out WORK/out --upload`
    This rewrites `gold/in/people/`, `gold/in/mf/managers/`, and the wiki under `learn/courses/veterans/`.
@@ -83,12 +93,15 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
 - The wiki's Manager map shows the new "data as on" dates.
 - A short report: changes, skipped houses, anything that needs a person's decision.
 
-## PMS strategy holdings (by hand, not part of the scheduled run yet)
-Five firms publish what their strategies hold; a survey on 2 Dec 2026 of the 34 PMS/AIF firms in the register found
-no public holdings for the rest. One agent per firm follows `in_people_kb/pms/BRIEF.md` and writes
-`WORK/pms/<firm>.json`; then `python3 in_people_kb/pms/to_patch.py WORK/pms/<firm>.json WORK/verify/d7_pms_<firm>.json`
-puts the strategies on each of the firm's people, and the rebuild publishes them. `to_patch.py` refuses an empty
-extraction, so a failed month leaves last month's data in place; the page prints the document month.
+## PMS strategy holdings (step 3c of the scheduled run since 25 Dec 2026, except carnelian)
+The owner decided on 25 Dec 2026 that the monthly run refreshes the firms whose sheets it can reach: ambit, emkay,
+marcellus, motilal-pms, alchemy, ask. Carnelian stays by hand (the owner supplies its PDFs). A survey on 2 Dec 2026 of the
+34 PMS/AIF firms in the register found no public holdings for the rest. Per firm: get this month's sheets, run the
+firm's extractor (or follow `in_people_kb/pms/BRIEF.md` where it is by hand) to `WORK/pms/<firm>.json`, then
+`python3 in_people_kb/pms/to_patch.py WORK/pms/<firm>.json WORK/verify/d7_pms_<firm>.json`; the rebuild in step 4
+publishes them. `to_patch.py` refuses an empty extraction, so a firm whose new sheet is missing or unreadable keeps
+last month's data; the page prints the document month. Report each firm as refreshed (month) or left as it was (why).
+A strategy whose sheet names a manager who is not the firm's person in the register is left off that person.
 - carnelian (vikas-khemani): PMS site not reachable; the owner supplies the three strategy PDFs from
   carneliancapital.co.in/presentation-factsheets. `pms/extract_carnelian_pms.py OUT compounder.pdf shift.pdf contra.pdf`.
 - ambit (sushant-bhansali, trilok-agarwal): www.ambit.co. HTML pages are behind a Cloudflare block (do not get
@@ -99,10 +112,23 @@ extraction, so a failed month leaves last month's data in place; the page prints
 - marcellus (saurabh-mukherjea, rakshit-ranjan, pramod-gubbi): marcellus.in/wp-content/uploads/product-decks/ccp-direct.pdf.
   Only Consistent Compounders is published (names from the valuation chart, no weights). The Little Champs and Kings of
   Capital decks give partial or illustrative names: do not publish those as holdings. `pms/extract_marcellus.py`.
-- motilal-pms (vaibhav-agrawal): one-pagers with the whole portfolio. On 2 Dec 2026 only the January 2026 sheets
-  were reachable (www.motilaloswalmf.com/content/dam/motilal-mf/downloads/pms/leafletsbrochures/2026/jan/); the PMS
-  site redirects to www.motilaloswalamc.com, which is not allowed. `pms/extract_motilal-pms.py`.
-- Not done: alchemy, ask (no current firm-published sheet found; needs a look in a browser).
+- motilal-pms (vaibhav-agrawal): one-pagers with the whole portfolio. The list of current sheets comes from
+  www.motilaloswalmf.com/content/aem-cloud-dept-backend-motilal-oswal/api/search-documents.json?year=&category=leaflets/brochures&month=&type=pms
+  and the PDFs sit under /content/dam/motilal-mf/downloads/pms/leafletsbrochures/<year>/<mon>/ (the folder is the
+  month of publication: the September 2026 sheets are under 2026/oct). `pms/extract_motilal-pms.py PDFDIR OUT`; the
+  month folder in its source URLs is fixed in the script, update it. Multifactor Equity is managed by someone not in
+  the register and is left out.
+- ask (sandip-bansal, george-heber-joseph): www.askfinancials.com/ask-investment-managers/our-portfolios; the list
+  and file names come from content.askfinancials.com/api/ask-investment-portfolios?sort=Sequence:asc&populate=deep,3
+  and the PDFs from content.askfinancials.com/uploads/. Seven of thirteen portfolios have a factsheet with top 10
+  and weights (month printed, no day); the other six have only a presentation. , then
+  split the firm file by the manager each sheet names (one firm file and one d7_pms_ask-<slug>.json per person),
+  and leave  out (the sheet prints only an over/underweight chart).
+- alchemy (hiren-ved): www.alchemycapital.com/investment-strategies/ lists eight PMS strategies; each page under
+  /portfolio-management-services/<slug> links a factsheet and a presentation PDF under /media/<id>/<name>-<mon><yy>.pdf
+  (the ids change each month: read them from the page). Top 10 with weights. `pms/extract_alchemy.py PDFDIR OUT`;
+  month and URLs are a table in the script. He is CIO; the sheets name Alok Agarwal and Deven Ved as managers of
+  seven of the eight, and the page shows the managers as printed.
 
 ## Independent recheck of researched profiles (done 24 Dec 2026; repeat when asked)
 All 289 researched profiles (the `seg*` batches) have now had one independent recheck: `verify/v1*`, `v2*` (59, Nov
@@ -114,8 +140,9 @@ Lessons from the 24 Dec pass:
 - A correction that moves someone to a fund house can leave two entries for one person (the researched profile and
   the factsheet stub `<slug>-<house>`). After applying corrections, list same-name pairs and, where they are the same
   person, change the stub's slug in `raw/bios_<house>.json` to the profile's slug so the two merge. Merged on 24 Dec:
-  pankaj-pathak, ankit-pande, raunak-onkar. Left apart because unproven: ankit-agarwal (UTI) / ankit-agarwal-motilal.
-- The merged stubs' old profile objects stay in the lake as orphans (the builder never deletes); nothing links to them.
+  pankaj-pathak, ankit-pande, raunak-onkar. ankit-agarwal (UTI, then Motilal Oswal) was merged on 25 Dec 2026 on the owner's decision.
+- The builder never deletes, and this session's AWS access is denied deletes: a merged or removed entry leaves its
+  old objects (profile in gold and silver, portfolio, photo) in the lake. Give the owner the list of keys to delete.
 - Wikipedia refuses this address after a few quick requests (HTTP 429, `retry-after: 29`). Never let recheck
   agents call it, least of all in parallel. If its pages are wanted, fetch them once beforehand with
   `python3 in_people_kb/wiki_queue.py people.json OUTDIR` (people.json = [{slug, name, query}]): one request per
@@ -126,3 +153,8 @@ Lessons from the 24 Dec pass:
   left OUT of its file (an "unverifiable" verdict lowers confidence) and retried by ONE agent searching one at a
   time, with a 60 s wait after any refusal.
 
+## Photos from Wikimedia
+upload.wikimedia.org answers this address with HTTP 429 (retry-after 10) even for a single request 35 s after the
+last, with a plain client name (25 Dec 2026). Nine photos, Rakesh Jhunjhunwala's among them, are therefore not
+copied. The builder no longer keeps a 429 as an answer and tries again each run. Do not look for another route;
+the owner can supply the file.

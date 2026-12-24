@@ -5,7 +5,7 @@ def run(pdf):
     for i,p in enumerate(d):
         t=p.get_text()
         if 'Name of Fund Manager(s)' not in t: continue
-        name=re.search(r'Choice [A-Za-z0-9 ]+?(?:Fund|ETF)',t).group(0)
+        name=re.search(r'Choice [A-Za-z0-9& ]+?(?:Fund|ETF)',t).group(0)
         a=t.index('Name of Fund Manager(s)'); b=t.index('Minimum Investment',a)
         blk=' '.join(t[a:b].split())
         mg=[]

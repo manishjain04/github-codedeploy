@@ -4,10 +4,14 @@ from datetime import datetime
 pdf,out,url,month,as_on=sys.argv[1:6]
 d=pymupdf.open(pdf)
 schemes=[];problems=[]
+# index (page 2): scheme name lines followed by the PDF page number; used when a scheme page's text does not
+# start with its name (India Export Opportunities, data as on November 2026)
+index={int(n):re.sub(r'\s+',' ',m).strip() for m,n in re.findall(r'^(HSBC (?:(?!^\d+$)[^\n]*\n)+?)(\d+)$',d[1].get_text(),re.M)}
 for i,p in enumerate(d):
     t=p.get_text()
     if 'Type of Scheme' not in t[:900] or 'Name of Fund' not in t: continue
     name=re.sub(r'\s+',' ',t.split('\n')[0]).strip()
+    if not name.startswith('HSBC'): name=index.get(i+1,name)
     s=re.sub(r'\s+',' ',t)
     # layout since the factsheet with data as on October 2026: table "Name of Fund Managers | Total Experience |
     # Managing Since" with rows "<Mr./Ms. Name> (<role>) <N> yrs <Mon-YYYY>" (month precision only)
