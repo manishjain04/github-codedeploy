@@ -56,8 +56,9 @@ Everything needed is in this repo and in the lake; nothing depends on an earlier
      month behind. A second pass late in the month would pick these up.
    - Layouts changed at axis, icici-pru, dsp, hsbc, invesco, bandhan (extractors updated). helios: PDF under
      /wp-content/uploads/ when the digital page is not up. dsp: list moved to /insights-and-downloads/.
-   - uti: factsheet files are on a cloudfront host that is not allowed; the website API (`extract_uti.py`) gives
-     managers but not all dates. sundaram: www.sundarammutual.com/Downloads asks the
+   - uti: the website API (`extract_uti.py`) gives managers but not all dates. Factsheets and addenda are on
+     d3ce1o48hc5oli.cloudfront.net/s3fs-public/<yyyy-mm>/ (allowed; reachable on 25 Dec 2026). A change of manager
+     takes its date from the addendum ("Change in Fund Managers"), since the factsheet lags by a month. sundaram: www.sundarammutual.com/Downloads asks the
      visitor to confirm they are not a US person / resident of Canada. The owner (an Indian resident) authorised on
      25 Dec 2026 answering that one prompt on his behalf ("I AM NOT A US PERSON/ RESIDENT OF CANADA"), and closing
      the optional "Submit your contact details" pop-up with its X, entering nothing. Then Factsheets > Select date >
