@@ -103,3 +103,18 @@ extraction, so a failed month leaves last month's data in place; the page prints
   were reachable (www.motilaloswalmf.com/content/dam/motilal-mf/downloads/pms/leafletsbrochures/2026/jan/); the PMS
   site redirects to www.motilaloswalamc.com, which is not allowed. `pms/extract_motilal-pms.py`.
 - Not done: alchemy, ask (no current firm-published sheet found; needs a look in a browser).
+
+## Independent recheck of researched profiles (done 24 Dec 2026; repeat when asked)
+All 289 researched profiles (the `seg*` batches) have now had one independent recheck: `verify/v1*`, `v2*` (59, Nov
+2026) and `v3_*` (230, 24 Dec 2026). Method: `in_people_kb/RECHECK_BRIEF.md` - worklists of about 25 people, about one
+web search each, verdict confirmed / corrected / unverifiable with a patch of only what a source contradicts.
+Lessons from the 24 Dec pass:
+- A person the agent never reached (search cap spent) must be DROPPED from its file and retried, not left as
+  "unverifiable": the builder lowers confidence on that verdict.
+- A correction that moves someone to a fund house can leave two entries for one person (the researched profile and
+  the factsheet stub `<slug>-<house>`). After applying corrections, list same-name pairs and, where they are the same
+  person, change the stub's slug in `raw/bios_<house>.json` to the profile's slug so the two merge. Merged on 24 Dec:
+  pankaj-pathak, ankit-pande, raunak-onkar. Left apart because unproven: ankit-agarwal (UTI) / ankit-agarwal-motilal.
+- The merged stubs' old profile objects stay in the lake as orphans (the builder never deletes); nothing links to them.
+- Wikipedia rate-limits a parallel run; do not plan on it.
+
