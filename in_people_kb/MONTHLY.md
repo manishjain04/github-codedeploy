@@ -116,5 +116,13 @@ Lessons from the 24 Dec pass:
   person, change the stub's slug in `raw/bios_<house>.json` to the profile's slug so the two merge. Merged on 24 Dec:
   pankaj-pathak, ankit-pande, raunak-onkar. Left apart because unproven: ankit-agarwal (UTI) / ankit-agarwal-motilal.
 - The merged stubs' old profile objects stay in the lake as orphans (the builder never deletes); nothing links to them.
-- Wikipedia rate-limits a parallel run; do not plan on it.
+- Wikipedia refuses this address after a few quick requests (HTTP 429, `retry-after: 29`). Never let recheck
+  agents call it, least of all in parallel. If its pages are wanted, fetch them once beforehand with
+  `python3 in_people_kb/wiki_queue.py people.json OUTDIR` (people.json = [{slug, name, query}]): one request per
+  person, 35 s apart, waits as long as the site asks, never saves a failure, stops after five refusals in a row;
+  rerun to pick up what is missing. About 100 people an hour, so run it in the background with a long time limit.
+  It only helps for people who have an article: on 24 Dec 2026 none of 31 little-known people had one.
+- Recheck agents in parallel share one search allowance and one address. People an agent could not reach must be
+  left OUT of its file (an "unverifiable" verdict lowers confidence) and retried by ONE agent searching one at a
+  time, with a 60 s wait after any refusal.
 
