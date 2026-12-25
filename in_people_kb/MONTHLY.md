@@ -117,8 +117,8 @@ A strategy whose sheet names a manager who is not the firm's person in the regis
   www.motilaloswalmf.com/content/aem-cloud-dept-backend-motilal-oswal/api/search-documents.json?year=&category=leaflets/brochures&month=&type=pms
   and the PDFs sit under /content/dam/motilal-mf/downloads/pms/leafletsbrochures/<year>/<mon>/ (the folder is the
   month of publication: the September 2026 sheets are under 2026/oct). `pms/extract_motilal-pms.py PDFDIR OUT`; the
-  month folder in its source URLs is fixed in the script, update it. Multifactor Equity is managed by someone not in
-  the register and is left out.
+  month folder in its source URLs is fixed in the script, update it. Multifactor Equity goes on sankarnarayanan-krishnan
+  (d7_pms_motilal-pms-krishnan.json), the other six on vaibhav-agrawal.
 - ask (sandip-bansal, george-heber-joseph): www.askfinancials.com/ask-investment-managers/our-portfolios; the list
   and file names come from content.askfinancials.com/api/ask-investment-portfolios?sort=Sequence:asc&populate=deep,3
   and the PDFs from content.askfinancials.com/uploads/. Seven of thirteen portfolios have a factsheet with top 10
@@ -128,8 +128,10 @@ A strategy whose sheet names a manager who is not the firm's person in the regis
 - alchemy (hiren-ved): www.alchemycapital.com/investment-strategies/ lists eight PMS strategies; each page under
   /portfolio-management-services/<slug> links a factsheet and a presentation PDF under /media/<id>/<name>-<mon><yy>.pdf
   (the ids change each month: read them from the page). Top 10 with weights. `pms/extract_alchemy.py PDFDIR OUT`;
-  month and URLs are a table in the script. He is CIO; the sheets name Alok Agarwal and Deven Ved as managers of
-  seven of the eight, and the page shows the managers as printed.
+  month and URLs are a table in the script. Since 25 Dec 2026 each strategy goes on the managers its sheet names
+  (hiren-ved: Select Stock; alok-agarwal-alchemy: the other seven; deven-ved: Ascent, Alpha 100, Alpha Small Cap):
+  split the firm file per person and write d7_pms_alchemy.json, d7_pms_alchemy-alok-agarwal.json and
+  d7_pms_alchemy-deven-ved.json, as for ask.
 
 ## Independent recheck of researched profiles (done 24 Dec 2026; repeat when asked)
 All 289 researched profiles (the `seg*` batches) have now had one independent recheck: `verify/v1*`, `v2*` (59, Nov
